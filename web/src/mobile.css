@@ -1,0 +1,88 @@
+@media(min-width:1500px){.container{width:min(1250px,calc(100% - 180px))}.hero{min-height:218px}.med-card{padding:22px 23px 16px}.card-grid{gap:20px}.med-img{width:84px;height:84px}}
+@media(max-width:1190px){.container{width:calc(100% - 64px)}.mast-inner{gap:45px}nav{gap:25px}.hero{padding:26px 30px;min-height:195px}.med-card{padding:17px 16px 13px}.card-grid{gap:14px}.med-img{width:70px;height:70px}.card-head{gap:12px}.med-name{font-size:16px}.med-details p{font-size:12.5px}.med-details{gap:8px}.list .med-details{align-items:start;flex-direction:column;gap:5px}.list .med-card{grid-template-columns:1.45fr .8fr auto}.bear{width:37%;right:1%}.smart-panel{width:63%}}
+@media(max-width:1020px){
+.container{width:calc(100% - 44px)}.mast{height:69px}.mast-inner{gap:32px}.brand{font-size:20px;gap:8px}.brand img{width:36px;height:36px}
+nav{gap:22px}nav button{font-size:14px;gap:5px}.tools{gap:2px}.tools .line-v{margin:0 9px}.tools .primary{padding:0 13px}
+.workspace{padding-top:21px}.card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.med-img{width:79px;height:79px}.med-name{font-size:17px}.med-card{padding:18px 19px 13px}.med-details p{font-size:13px}
+.list .med-card{gap:12px}.list .med-info{display:block}.list .med-name{display:block}.list .med-info p{margin:2px 0 5px}
+.hero{padding:23px 25px;margin-bottom:24px;min-height:181px}.bear{bottom:-4px;right:-1%;width:38%;height:100%}
+.smart-panel{width:64%}.prompt{padding-left:15px;gap:8px;height:55px;border-radius:15px}.send{width:38px;height:38px;border-radius:11px}
+.groups button{font-size:15px;height:42px;padding-inline:13px;gap:6px}.groups{gap:3px}.search{width:225px}
+.smart-heading{margin-bottom:14px}.smart-heading h1{font-size:22px}.smart-foot{font-size:12px;margin-top:12px;gap:7px}
+.filters button{padding-inline:8px;font-size:13px}.filters{gap:4px}.filter-row{margin:15px 0}.sort{font-size:13px}
+}
+@media(max-width:850px){
+.mast-inner{gap:22px}nav{gap:19px}nav svg,.tools .line-v{display:none}.add-btn{margin-left:7px}.groups button{padding-inline:11px}
+.pic-btn span{display:none}.pic-btn{width:32px}.prompt{gap:4px}.layout-btns{display:none}.list .med-card{grid-template-columns:1.2fr .75fr auto}.list .stock-line{min-width:0}.cloud-text{font-size:11px}
+}
+@media(max-width:720px){
+html{scrollbar-gutter:auto}body{background:#f5f8f7}
+.container{width:calc(100% - 32px)}.mast{height:62px;border-bottom:none;background:#fff}.mast-inner{gap:8px}.brand{font-size:20px;gap:8px}
+.brand img{width:34px;height:34px}.tools{gap:2px}.tools .icon-btn{width:35px;height:36px}.icon-btn svg{width:20px;height:20px}
+.bell i{width:8px;height:8px;top:6px;right:6px}
+.tools .add-btn{margin-left:7px;min-height:35px;gap:3px;padding:0 11px;border-radius:10px;font-size:13px}
+.tools .add-btn svg{width:16px;height:16px}
+nav{position:fixed;left:0;bottom:0;right:0;z-index:15;background:#fffe;backdrop-filter:blur(16px);display:grid;grid-template-columns:repeat(3,1fr);padding:6px 5vw calc(6px + env(safe-area-inset-bottom));border-top:1px solid #e2eae6;gap:0}
+nav button{display:flex;height:50px;flex-direction:column;font-size:11px;gap:3px;font-weight:450;color:#758881}
+nav button.current:after{display:none}nav button svg{display:block;width:22px;height:22px}
+nav button.current svg{stroke-width:2.3}nav button em{font-size:10px;display:block;background:#ff855f;border:1px solid white;color:white;min-width:17px;height:17px;padding:0 3px;border-radius:10px;line-height:15px;position:absolute;top:0;left:calc(50% + 6px)}
+.workspace{padding:15px 0 calc(100px + env(safe-area-inset-bottom))}
+.hero{margin:0 0 18px;padding:17px 16px 15px;border-radius:19px;min-height:0;display:block;background:linear-gradient(112deg,#daf5ea,#dcf6ee 60%,#cff0dd)}
+.smart-panel{width:100%}.bear{width:144px;height:auto;bottom:auto;top:1px;right:-5px}
+.smart-heading{margin:0 0 15px;justify-content:flex-start;gap:12px;min-height:32px}
+.smart-heading h1{font-size:19px;gap:7px}.smart-heading h1 svg{width:21px;height:21px}
+.how{font-size:11px;gap:1px;padding:4px 0;letter-spacing:-.2px}.how svg:first-child{display:none}.how svg{width:12px}
+.prompt{height:51px;border-radius:13px;padding:5px 6px 5px 12px;gap:5px}.prompt input{font-size:16px}.prompt input::placeholder{font-size:13px}
+.prompt .line-v{height:18px}.send{width:37px;height:37px;margin:0}
+.send svg{width:21px;height:21px}.speak,.pic-btn{width:32px;height:38px;margin:0;flex:none}.speak svg,.pic-btn svg{width:21px;height:21px}
+.smart-foot{font-size:11px;margin-top:11px;gap:6px;line-height:16px}.smart-foot .dot{width:2px;height:2px}
+.cloud-text{gap:3px;font-size:11px}.smart-foot:has(.cloud-text)>span:first-child,.smart-foot:has(.cloud-text) .dot{display:none}
+.controls{align-items:stretch;flex-direction:column;gap:14px}.groups button{flex:1;font-size:15px;gap:6px;height:42px;padding:0 8px;border-radius:12px}.groups{gap:6px}
+.groups button svg{width:19px;height:19px}.groups em{padding:1px 5px;font-size:12px;min-width:18px}
+.right-tools{width:100%;gap:10px}.search{flex:1;width:auto;min-width:0;height:40px;border-radius:12px}
+.search input{font-size:16px;min-height:36px;width:0}.search input::placeholder{font-size:13px}.search kbd{display:none}
+.layout-btns{display:flex;height:40px}.layout-btns button{width:32px;height:32px}.layout-btns button svg{width:16px}
+.filter-row{gap:4px;position:relative;margin:12px 0}
+.filters{gap:3px;scrollbar-width:none}.filters button{padding:5px 7px;gap:5px;font-size:12px;line-height:20px;border-radius:7px;flex:none}.filters button i{width:6px;height:6px}.filters em{font-size:11px}
+.sort{width:30px;flex:none;justify-content:center;height:32px;box-shadow:-5px 0 7px #f5f8f7}.sort span,.sort svg:last-of-type{display:none}
+.card-grid{grid-template-columns:1fr;gap:12px}.med-card{padding:16px 16px 12px;border-radius:17px}.med-img{width:74px;height:74px;border-radius:14px}
+.med-name{font-size:16.5px;line-height:23px}.med-info p{font-size:13px;line-height:19px}.tags{margin-top:6px}.tag{font-size:11.5px;line-height:19px}
+.card-head{gap:13px}.med-details{margin:13px 0 11px}.stock-line{padding-top:10px;min-height:40px}
+.stock-label,.med-details p{font-size:12.5px}.stepper button,.has-button,.restock-button{height:34px;min-width:34px}
+.list .med-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 7px;padding:13px 12px;position:relative}
+.list .med-img{width:49px;height:49px}.list .card-head{gap:10px}.list .med-name{font-size:14px;line-height:20px}
+.list .tag{padding:0 5px;font-size:10px;line-height:17px}.list .tags{margin-top:4px;gap:3px}
+.list .med-info p,.list .more{display:none}.list .stock-line{grid-row:1;grid-column:2;padding:0}.list .med-details{grid-column:1/-1;flex-direction:row;gap:6px;margin:6px 0 0 0}.list .med-details p{font-size:11.5px;gap:4px}
+.list .stepper button{height:32px;min-width:30px}.list .stepper button.amount{font-size:15px;padding:0 3px;min-width:46px}.list .amount span{font-size:12px}
+.page-title{margin:5px 0 18px}.page-title h1{font-size:21px}.page-title p{font-size:12px;line-height:18px}.page-title .secondary{min-height:36px;padding-inline:11px;font-size:13px}
+.history{padding:0 14px;border-radius:15px}.history article{padding:14px 0}.event-time{gap:8px;font-size:12px}.event-time span{font-size:11px}
+.event-body p{font-size:13px}.event-body .med-img{width:43px;height:43px}.event-body .grow{overflow-wrap:anywhere}
+.demo-strip{padding:5px 10px;gap:5px;font-size:11.5px;margin:0 0 11px;border-radius:8px}.demo-strip svg{width:14px}.demo-strip button{gap:3px}
+.start-empty{gap:10px;padding:24px 12px}.start-empty h2{font-size:18px}.start-empty p{font-size:13px}.sample-art img{width:75px}.sample-art img:nth-child(2){width:94px;margin-inline:-22px}
+.start-empty .flex{gap:8px}.start-empty .flex button{font-size:13px;padding:0 13px}
+.toast{bottom:calc(82px + env(safe-area-inset-bottom));font-size:13px;padding:10px 13px}
+dialog,dialog.wide{width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 22px 0 0;max-height:95dvh}
+.sheet{max-height:93dvh}.sheet-head{height:59px;padding:0 17px 0 20px}.sheet-head h2{font-size:18px}
+.sheet-content{padding:18px 19px}.sheet-foot{padding:12px 19px max(15px,env(safe-area-inset-bottom))}
+.stack{gap:15px}.sheet input:not([hidden],[type=checkbox],[type=radio]),.sheet select,.sheet textarea{font-size:16px}
+.sheet input::placeholder,.sheet textarea::placeholder{font-size:14px}
+.toggle.small button{padding:0 9px;font-size:13px}.quantity{gap:6px}.quantity .step-field{min-width:115px;max-width:160px}.quantity .step-field button{width:29px}.quantity .step-field input{width:48px}
+.quantity select.unit{min-width:56px;padding:4px 6px;font-size:14px;width:60px}.draft{padding:12px}.draft .preview-count{font-size:12px}
+.draft-settings select{font-size:13px}.draft-title select{font-size:14px;min-width:88px}.draft-title{gap:7px}
+}
+@media(max-width:390px){.container{width:calc(100% - 24px)}.groups button{font-size:14px;gap:5px}.hero{padding-inline:12px}.bear{width:128px;right:-8px;top:7px}.how{font-size:10px}.smart-heading{gap:7px}.prompt{gap:3px}.prompt input::placeholder{font-size:12px}.tools .add-btn{padding-inline:8px}.tools .add-btn span{font-size:12px}.sheet-content{padding:16px}.sheet-foot{padding-inline:16px}}
+@media(max-width:355px){.how,.tools .add-btn span,.smart-foot span:first-child,.smart-foot .dot{display:none}.filters button{font-size:11px}.groups button{padding:0 5px}.prompt .line-v{display:none}.med-card{padding-inline:12px}.med-details p{font-size:11.5px}.tools .add-btn{width:34px}.smart-heading{margin-bottom:12px}.sheet-content{padding-inline:13px}.sheet-foot{padding-inline:13px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.sm-filter{display:none}
+@media(max-width:520px){
+ .lg-filter{display:none}.sm-filter{display:inline}
+ .filters{flex:1;justify-content:space-between;gap:0}
+ .filters button{gap:4px;padding:6px 5px;font-weight:500}
+ .filters .all{padding-inline:9px}
+}
+@media(max-width:367px){.filters button i{display:none}.filters button{padding-inline:5px}.filters .all{padding-inline:6px}}
+.multi-pic{color:#266e5e;font-weight:600;gap:4px}.multi-pic svg{width:15px;height:15px}
+.multi-pic svg:last-child{width:12px}.multi-pic:hover{color:#004d3b}
+@media(max-width:580px){.smart-foot:has(.cloud-text)>span{display:none}.multi-pic{font-size:12px}.cloud-text{font-size:12px}.smart-foot{min-height:20px}}
+@media(max-width:355px){.smart-foot>span{display:none}}

@@ -1,0 +1,31 @@
+{
+  "name": "bear-medicine-cabinet",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite web",
+    "build": "vue-tsc --noEmit -p web/tsconfig.json && vite build web",
+    "test:e2e": "playwright test",
+    "build:arm": "node ops/build.mjs"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.94.0",
+    "onnxruntime-web": "1.22.0",
+    "pinyin-pro": "^3.27.0",
+    "qrcode": "^1.5.4",
+    "vue": "^3.5.25",
+    "write-excel-file": "^4.1.20"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/node": "^22.17.0",
+    "@types/qrcode": "^1.5.6",
+    "@vitejs/plugin-vue": "^6.0.3",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0",
+    "vue-tsc": "^3.1.6"
+  }
+}

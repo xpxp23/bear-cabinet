@@ -1,0 +1,36 @@
+[Unit]
+Description=Bear family medicine cabinet
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=bear-cabinet
+StateDirectoryMode=0700
+WorkingDirectory=/opt/bear-cabinet/current
+ExecStart=/opt/bear-cabinet/current/cabinet -listen @HOST@:@PORT@ -lan @LAN@ -data /var/lib/bear-cabinet -web /opt/bear-cabinet/current/web
+Environment=GOMAXPROCS=2 GOMEMLIMIT=42MiB GOGC=70 TZ=Asia/Shanghai
+EnvironmentFile=/etc/bear-cabinet/secrets.env
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=12
+MemoryAccounting=yes
+MemoryHigh=72M
+MemoryMax=96M
+TasksMax=48
+LimitNOFILE=512
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
