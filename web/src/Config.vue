@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref,onMounted,computed,watch} from 'vue'
-import {Cloud,Check,ChevronDown,LogOut,TabletSmartphone,Archive,Download,FileSpreadsheet,Database,LoaderCircle,Plug,ScanLine} from '@lucide/vue'
-import {items,pref,settings,api,demo,exitDemo,note,activateDemo} from './state'
+import {Cloud,Check,ChevronDown,LogOut,TabletSmartphone,Archive,Download,Upload,FileSpreadsheet,Database,LoaderCircle,Plug,ScanLine} from '@lucide/vue'
+import {items,pref,settings,api,demo,exitDemo,note,activateDemo,refresh} from './state'
 import {type Pref,when} from './domain'
 import {excel,copyText} from './exports'
 import Sheet from './Sheet.vue'
@@ -10,6 +10,7 @@ const emit=defineEmits<{close:[]}>()
 const days=ref(pref.value.days),refs=ref(pref.value.refs)
 const service=ref(pref.value.service),model=ref(pref.value.model),key=ref(''),baseUrl=ref(pref.value.baseUrl||'')
 const section=ref(props.showCloud?'ai':''),qr=ref(''),error=ref(''),loading=ref(''),success=ref('')
+const zipPicker=ref<HTMLInputElement>()
 const address=location.origin+'/'
 const defaults:Record<string,string>={qwen:'qwen3.6-plus',openai:'gpt-4.1-mini',compatible:'',custom:''}
 const compatible=computed(()=>service.value==='compatible')
@@ -29,6 +30,18 @@ onMounted(async()=>{
 async function show(name:string){
  section.value=section.value===name?'':name;error.value=success.value=''
  if(name==='qr'&&!qr.value){const {default:QR}=await import('qrcode');qr.value=await QR.toDataURL(address,{margin:2,width:300,color:{dark:'#123934'}})}
+}
+async function importZip(e:Event){
+ const input=e.target as HTMLInputElement,file=input.files?.[0]
+ input.value=''
+ if(!file||loading.value)return
+ error.value=success.value='';loading.value='import'
+ try{
+  const result=await api<{imported:number;id?:number}>('import',file)
+  await refresh(true)
+  success.value=`已恢复 ${result.imported} 条药品记录（可在操作记录中撤销）`
+ }catch(err){error.value=(err as Error).message}
+ finally{loading.value=''}
 }
 async function run(task:string){
  if(loading.value)return
@@ -64,7 +77,7 @@ async function run(task:string){
 <section class="pref-group">
 <button class="pref-opener" @click="show('ai')"><Cloud/><span>云端视觉与文字识别</span><small>{{pref.cloud?'已配置':'未配置'}}</small><ChevronDown :class="{turn:section==='ai'}"/></button>
 <div v-if="section==='ai'" class="pref-panel stack">
-<p class="muted">合照可交给视觉模型清点，文字默认本地处理。选择云端识别时才会发送本次照片和说明。</p>
+<p class="muted">配置后，首页「智能记药」输入框与合照识别将默认启用云端 AI（可随时切回本地解析）。</p>
 <label>服务商<select aria-label="服务商" :disabled="!!loading" v-model="service" @change="model=service===pref.service?pref.model:defaults[service]||'';key=''">
 <option value="">仅本地识别</option><option value="compatible">OpenAI 兼容</option><option value="qwen">阿里云百炼 · 北京</option><option value="openai">OpenAI</option><option value="custom" v-if="pref.custom">服务器预设接口</option></select></label>
 <template v-if="service">
@@ -90,6 +103,8 @@ async function run(task:string){
 <small>{{pref.lastBackup?'最近备份 '+when(Date.parse(pref.lastBackup)):'还没有备份'}}</small>
 <button class="secondary" @click="run('backup')" :disabled="!!loading"><Archive/>更新今日快照</button>
 <a class="secondary" href="/api/export" download><Download/>下载完整数据包</a>
+<button class="secondary" @click="zipPicker?.click()" :disabled="!!loading"><LoaderCircle v-if="loading==='import'" class="spin"/><Upload v-else/>{{loading==='import'?'正在恢复…':'从数据包恢复库存'}}</button>
+<input ref="zipPicker" type="file" accept=".zip,application/zip" hidden @change="importZip">
 <button class="secondary" @click="run('excel')"><FileSpreadsheet/>导出 Excel 库存与批次</button>
 </div></section>
 

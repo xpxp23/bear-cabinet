@@ -59,7 +59,7 @@ func TestOpenAICompatible(t *testing.T) {
 			}
 		}
 		must(t, json.Unmarshal(data, &v))
-		if v.Model != p.Model || len(v.Messages) != 2 || v.Messages[1].Role != "user" || bytes.Contains(data, []byte("enable_thinking")) || bytes.Contains(data, []byte("response_format")) {
+		if v.Model != p.Model || len(v.Messages) != 2 || v.Messages[1].Role != "user" || bytes.Contains(data, []byte("enable_thinking")) || bytes.Contains(data, []byte("response_format")) || bytes.Contains(data, []byte("temperature")) {
 			t.Error("non-portable parameters")
 		}
 		if calls == 2 || calls == 4 {
@@ -117,5 +117,30 @@ func TestOpenAICompatible(t *testing.T) {
 	must(t, e)
 	if len(all) != 0 {
 		t.Fatal("unexpected inventory changes")
+	}
+}
+
+func TestExtractJSON(t *testing.T) {
+	cases := []string{
+		`<think>先分析一下药品</think>{"actions":[{"name":"美林","op":"add","qty":1}]}`,
+		"好的，提取结果如下：\n```json\n{\"actions\":[{\"name\":\"美林\",\"op\":\"add\",\"qty\":1}]}\n```\n请核对。",
+		`结果：{"actions":[{"name":"美林","op":"edit","place":"卧室"}]} 以上。`,
+	}
+	for _, raw := range cases {
+		out := extractJSON(raw)
+		var d struct {
+			Actions []map[string]any `json:"actions"`
+		}
+		if err := json.Unmarshal([]byte(out), &d); err != nil || len(d.Actions) != 1 {
+			t.Fatalf("failed to extract JSON from %q -> %q (%v)", raw, out, err)
+		}
+	}
+}
+
+func TestDecodeContentParts(t *testing.T) {
+	raw := json.RawMessage(`[{"type":"text","text":"{\"actions\":[{\"name\":\"布地奈德\",\"op\":\"add\",\"qty\":1}]}"}]`)
+	got, err := decodeContent(raw)
+	if err != nil || !strings.Contains(got, "布地奈德") {
+		t.Fatalf("decodeContent array failed: %q %v", got, err)
 	}
 }

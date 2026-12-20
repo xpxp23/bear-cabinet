@@ -160,3 +160,52 @@ kbd{font:13px Arial,sans-serif;background:#f6f9f8;border:1px solid #e4eae8;color
 .event-body .med-img,.mini-med .med-img{width:54px;height:54px;border-radius:12px}
 .more-records{margin:15px}.history .lightbox{margin-top:12px}
 .history .spread{min-height:28px}.history .textbtn{font-size:13px}
+.mast{position:sticky;top:0;z-index:20;background:#fffffff2;backdrop-filter:blur(12px)}
+.ai-mode-switch{margin-left:auto;display:inline-flex;align-items:center;padding:2px;gap:2px;background:#ffffffb8;border:1px solid #cce6dc;border-radius:10px}
+.ai-mode-switch button{font-size:12px;font-weight:600;color:#54796e;padding:3px 9px;min-height:24px;border-radius:8px;gap:4px}
+.ai-mode-switch button svg{width:13px;height:13px}
+.ai-mode-switch button.active{background:var(--teal);color:#fff;box-shadow:0 1px 4px #0b7a6424}
+.filter-actions{display:flex;align-items:center;gap:12px;flex-shrink:0}
+.place-sort{max-width:160px}
+.place-sort span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.place-sort.picked{color:var(--accent);font-weight:600}
+.med-card.is-expired{border-color:#f3cfcb;box-shadow:inset 4px 0 0 #e05a4d,var(--shadow)}
+.med-card.is-soon{border-color:#f2e2be;box-shadow:inset 4px 0 0 #e5a12c,var(--shadow)}
+@media(prefers-color-scheme:dark){
+ :root{color:#ddeae6;background:#101917;--ink:#e9f4f0;--muted:#8fa7a0;--sub:#b0c4be;--accent:#2ec4a6;--teal:#18a98d;--light:#143831;--border:#243531;--shadow:0 2px 6px #00000040;--red:#f07167;--orange:#f2b655}
+ body{background:#101917}
+ .mast{background:#14201df0;border-bottom-color:#22332f}
+ nav button{color:#9ab1aa}
+ .icon-btn{color:#a8beb7}.icon-btn:hover{background:#1d302c;color:var(--accent)}
+ .secondary{background:#172522;color:var(--ink);border-color:#2b413c}.secondary:hover:not(:disabled){background:#1e322e;border-color:#3a6a5e}
+ .hero{background:linear-gradient(112deg,#132d27 0%,#15342d 55%,#122b25 100%);border-color:#20453c}
+ .hero:after{background:#1c473d66}.hero:before{background:#23584b44}.wave{background:#29574533}
+ .smart-heading h1{color:#dcf5ee}.how,.smart-foot,.multi-pic{color:#9cc7ba}
+ .prompt{background:#172724;border-color:#2a453e;box-shadow:0 4px 18px #00000038}
+ .ai-mode-switch{background:#132320;border-color:#29463f}.ai-mode-switch button{color:#95b8ad}
+ .toggle{background:#192724}.toggle button{color:#93aba4}.toggle button.active{background:#233833;color:#e6f6f1}
+ .groups button{color:#9eb5ae}.groups em{background:#1c2e2a;color:#93b0a7}.groups button:hover:not(.active){background:#1b2f2a}
+ .search,.layout-btns{background:#172522;border-color:#293d38}.layout-btns button.current{background:#1c3c34}
+ kbd{background:#1f312d;border-color:#2d453f;color:#8fa8a0}
+ .filters button{color:#9ab0a9}.filters button:hover{background:#1c2d29}.filters .selected{background:#153b32;color:#4fd9bc}
+ .med-card,.history,.popup,.start-empty,.empty-view{background:#162320;border-color:#253834}
+ .med-card:hover{border-color:#35544d}
+ .med-card.is-expired{border-color:#5a2b27;box-shadow:inset 4px 0 0 #e05a4d,var(--shadow)}
+ .med-card.is-soon{border-color:#56411d;box-shadow:inset 4px 0 0 #e5a12c,var(--shadow)}
+ .med-img.actual{background:#1c2d29;border-color:#2c423d}
+ .tag{color:#5be0c5;background:#143831}.tag.adult{color:#a8b0f5;background:#222645}.tag.both{color:#86c1f7;background:#192d42}.tag.empty{color:#9eb0aa;background:#22302d}.tag.expired{color:#ff948a;background:#3f1e1c}.tag.low{color:#f7a874;background:#3e2718}.tag.soon{color:#f5c56b;background:#3c2f16}
+ .stock-line{border-top-color:#223430}
+ .stepper button:first-child{background:#1f312d;color:#b2c8c1}.stepper button:last-child,.has-button,.restock-button{background:#153a31;color:#4fd9bc}
+ .demo-strip{background:#342a16;color:#f1ce88}.demo-strip button{color:#f8dc9e}
+ .popup button:hover{background:#1f332e}
+ .event-time span{background:#1f312d}
+}
+
+.dup-banner{margin:10px 0 0;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}
+.dup-banner span{flex:1;min-width:200px}
+.sm-btn{padding:6px 12px;font-size:13px;min-height:32px;border-radius:999px;flex-shrink:0}
+
+.tag.originator{background:#fff4d6;color:#9a5b00;border:1px solid #f0cf85;font-weight:600}
+@media (prefers-color-scheme:dark){
+ .tag.originator{background:#3a2c12;color:#f5c96b;border-color:#6b4e1b}
+}

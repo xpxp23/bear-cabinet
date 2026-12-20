@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -20,6 +21,7 @@ import (
 )
 
 const maxPhoto = 1280 * 1024
+const maxImportZip = 50 << 20
 
 func (a *App) photo(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
@@ -28,6 +30,7 @@ func (a *App) photo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	http.ServeFile(w, r, filepath.Join(a.dir, "photos", key))
 }
 func (a *App) upload(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +146,7 @@ func (a *App) daily(ctx context.Context) {
 }
 func (a *App) sweep(now time.Time) {
 	// Interrupted uploads expire. Do not remove files referenced by old events or snapshots.
+	var candidates []string
 	for _, dir := range []string{"staging", "photos"} {
 		path := filepath.Join(a.dir, dir)
 		files, e := os.ReadDir(path)
@@ -161,13 +165,31 @@ func (a *App) sweep(now time.Time) {
 				_ = os.Remove(filepath.Join(path, f.Name()))
 				continue
 			}
-			if !photoKey.MatchString(f.Name()) || now.Sub(info.ModTime()) < 48*time.Hour {
-				continue
+			if photoKey.MatchString(f.Name()) && now.Sub(info.ModTime()) >= 48*time.Hour {
+				candidates = append(candidates, f.Name())
 			}
-			var used bool
-			if a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM events WHERE instr(changes,?)>0)", f.Name()).Scan(&used) == nil && !used {
-				_ = os.Remove(filepath.Join(path, f.Name()))
-			}
+		}
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	used := map[string]bool{}
+	rows, e := a.db.Query(`SELECT DISTINCT value FROM events, json_tree(events.changes) WHERE json_tree.key='photo' AND value!=''`)
+	if e != nil {
+		return
+	}
+	for rows.Next() {
+		var key string
+		if rows.Scan(&key) == nil && key != "" {
+			used[key] = true
+		}
+	}
+	if rows.Close() != nil {
+		return
+	}
+	for _, name := range candidates {
+		if !used[name] {
+			_ = os.Remove(filepath.Join(a.dir, "photos", name))
 		}
 	}
 }
@@ -216,6 +238,158 @@ func (a *App) export(w http.ResponseWriter, r *http.Request) {
 		log.Printf("export: %v", err)
 		panic(http.ErrAbortHandler)
 	}
+}
+func (a *App) importArchive(w http.ResponseWriter, r *http.Request) {
+	raw, e := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImportZip))
+	if e != nil || len(raw) < 22 {
+		fail(w, 400, "请上传有效的备份 ZIP 文件（最大 50 MB）")
+		return
+	}
+	zr, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if e != nil {
+		fail(w, 400, "ZIP 文件损坏或格式不正确")
+		return
+	}
+	var manifest struct {
+		Format string `json:"format"`
+	}
+	var imported []Medicine
+	var hasManifest, hasItems bool
+	photoFiles := map[string]*zip.File{}
+	for _, f := range zr.File {
+		switch {
+		case f.Name == "manifest.json":
+			rc, err := f.Open()
+			if err != nil {
+				fail(w, 400, "无法读取备份清单")
+				return
+			}
+			err = json.NewDecoder(io.LimitReader(rc, 65536)).Decode(&manifest)
+			rc.Close()
+			if err != nil || manifest.Format != "bear-v1" {
+				fail(w, 400, "不是小熊药箱的备份数据包")
+				return
+			}
+			hasManifest = true
+		case f.Name == "items.json":
+			rc, err := f.Open()
+			if err != nil {
+				fail(w, 400, "无法读取库存数据")
+				return
+			}
+			err = json.NewDecoder(io.LimitReader(rc, 10<<20)).Decode(&imported)
+			rc.Close()
+			if err != nil {
+				fail(w, 400, "库存数据格式有误")
+				return
+			}
+			hasItems = true
+		case strings.HasPrefix(f.Name, "photos/"):
+			name := strings.TrimPrefix(f.Name, "photos/")
+			if photoKey.MatchString(name) {
+				photoFiles[name] = f
+			}
+		}
+	}
+	if !hasManifest || !hasItems {
+		fail(w, 400, "备份包缺少必要文件")
+		return
+	}
+	if len(imported) == 0 {
+		ok(w, map[string]int{"imported": 0})
+		return
+	}
+	if len(imported) > 500 {
+		fail(w, 400, "单次最多导入 500 条药品记录")
+		return
+	}
+	// Restore referenced photos first
+	for i := range imported {
+		key := imported[i].Photo
+		if key == "" {
+			continue
+		}
+		if !photoKey.MatchString(key) {
+			imported[i].Photo = ""
+			continue
+		}
+		dest := filepath.Join(a.dir, "photos", key)
+		if _, err := os.Stat(dest); err == nil {
+			continue
+		}
+		zf, exists := photoFiles[key]
+		if !exists {
+			imported[i].Photo = ""
+			continue
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			imported[i].Photo = ""
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(rc, maxPhoto+1))
+		rc.Close()
+		if err != nil || len(data) == 0 || len(data) > maxPhoto {
+			imported[i].Photo = ""
+			continue
+		}
+		if c, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil || c.Width > 2400 || c.Height > 2400 {
+			imported[i].Photo = ""
+			continue
+		}
+		if err := os.WriteFile(dest, data, 0600); err != nil {
+			imported[i].Photo = ""
+		}
+	}
+	rows, e := a.db.Query("SELECT id, version, body IS NULL FROM medicines")
+	if e != nil {
+		internal(w, e)
+		return
+	}
+	versions := map[string]int64{}
+	deleted := map[string]bool{}
+	for rows.Next() {
+		var id string
+		var ver int64
+		var isDel bool
+		if e = rows.Scan(&id, &ver, &isDel); e != nil {
+			rows.Close()
+			internal(w, e)
+			return
+		}
+		if isDel {
+			deleted[id] = true
+		} else {
+			versions[id] = ver
+		}
+	}
+	if e = rows.Close(); e != nil {
+		internal(w, e)
+		return
+	}
+	patches := make([]Patch, 0, len(imported))
+	seen := map[string]bool{}
+	for i := range imported {
+		m := imported[i]
+		if seen[m.ID] {
+			continue
+		}
+		seen[m.ID] = true
+		ver := versions[m.ID]
+		if deleted[m.ID] {
+			m.ID = random(12)
+			ver = 0
+		}
+		m.Version = ver
+		copyMed := m
+		patches = append(patches, Patch{ID: m.ID, Version: ver, After: &copyMed})
+	}
+	id, e := a.apply(Change{Patches: patches, Source: "import", RequestID: random(12)}, 0)
+	if e != nil {
+		fail(w, 400, e.Error())
+		return
+	}
+	ok(w, map[string]any{"imported": len(patches), "id": id})
 }
 func (a *App) archive(output io.Writer) error {
 	z := zip.NewWriter(output)

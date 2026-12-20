@@ -14,13 +14,17 @@ export function note(text:string,undo?:number,bad=false){
 export const warning=(e:unknown)=>note(e instanceof Error?e.message:String(e),undefined,true)
 export const current=()=>group.value==='adult'?'adult':'child'
 let epoch=0
-export async function api<T=any>(path:string,payload?:unknown,method?:string):Promise<T>{
+let itemsEtag=''
+export async function api<T=any>(path:string,payload?:unknown,method?:string,signal?:AbortSignal):Promise<T>{
  const binary=payload instanceof Blob
  const headers:Record<string,string>={'X-Cabinet':'1'}
- if(payload)headers['Content-Type']=binary?payload.type:'application/json'
+ if(payload)headers['Content-Type']=binary?(payload.type||'application/octet-stream'):'application/json'
  let r:Response
- try{r=await fetch('/api/'+path,{method:method??(payload?'POST':'GET'),headers,body:binary?payload as Blob:payload?JSON.stringify(payload):undefined,cache:'no-store'})}
- catch{throw Error('连不上药箱，请检查家庭 Wi-Fi 后重试')}
+ try{r=await fetch('/api/'+path,{method:method??(payload?'POST':'GET'),headers,body:binary?payload as Blob:payload?JSON.stringify(payload):undefined,cache:'no-store',signal})}
+ catch(e){
+  if((e as DOMException)?.name==='AbortError')throw Error('已取消识别')
+  throw Error('连不上药箱，请检查家庭 Wi-Fi 后重试')
+ }
  let result
  try{result=await r.json()}catch{throw Error('服务暂时不可用，请刷新重试')}
  if(!r.ok)throw Error(result.error||'操作没有完成，请重试')
@@ -28,12 +32,12 @@ export async function api<T=any>(path:string,payload?:unknown,method?:string):Pr
 }
 export async function init(){
  ready.value=false;error.value=''
- try{await Promise.all([refresh(),settings()])}
+ try{await Promise.all([refresh(true),settings()])}
  catch(e){error.value=(e as Error).message}
  finally{ready.value=true}
 }
 export function reset(){
- epoch++;demo.value=false;items.value=[];history.value=[];filter.value='all';search.value='';group.value='child';page.value='cabinet';toast.value=undefined
+ epoch++;itemsEtag='';demo.value=false;items.value=[];history.value=[];filter.value='all';search.value='';group.value='child';page.value='cabinet';toast.value=undefined
 }
 export async function exitDemo(){
  reset();await init()
@@ -41,11 +45,21 @@ export async function exitDemo(){
 export async function settings(){
  if(!demo.value)pref.value=await api<Pref>('settings')
 }
-export async function refresh(){
+export async function refresh(force=false){
  if(demo.value)return
  const id=++epoch
- const result=await api<{items:Med[];days:number;today:string}>('items')
+ const headers:Record<string,string>={'X-Cabinet':'1'}
+ if(!force&&itemsEtag)headers['If-None-Match']=itemsEtag
+ let r:Response
+ try{r=await fetch('/api/items',{headers,cache:'no-store'})}
+ catch{throw Error('连不上药箱，请检查家庭 Wi-Fi 后重试')}
  if(epoch!==id)return
+ if(r.status===304){error.value='';return}
+ let result:{items:Med[];days:number;today:string;error?:string}
+ try{result=await r.json()}catch{throw Error('服务暂时不可用，请刷新重试')}
+ if(!r.ok)throw Error(result.error||'操作没有完成，请重试')
+ if(epoch!==id)return
+ itemsEtag=r.headers.get('ETag')||''
  items.value=result.items;pref.value.days=result.days;now.value=result.today;error.value=''
 }
 export async function records(next=false){
@@ -103,12 +117,12 @@ export async function commit(patches:Patch[],source:Source='manual',info?:string
  busy.value=true
  try{
  const id=demo.value?sandbox(patches,source):(await api('changes',{source,patches,requestId})).id
- if(!demo.value)try{await refresh();if(page.value==='history')await records()}catch{error.value='已保存，刷新失败，请重新加载'}
+ if(!demo.value)try{await refresh(true);if(page.value==='history')await records()}catch{error.value='已保存，刷新失败，请重新加载'}
  const m=patches[0].after
  note(info||(patches.length>1?'已更新 '+patches.length+' 种药品':m?m.name+' · '+amount(m):'已删除药品'),id)
  return id
  }catch(e){
- if((e as Error).message.includes('变更'))await refresh()
+ if((e as Error).message.includes('变更'))await refresh(true)
  throw e
  }finally{busy.value=false}
 }
@@ -123,7 +137,7 @@ export async function undo(id:number){
  if(patches.some(p=>items.value.some(m=>m.id===p.id&&m.version!==id)))throw Error('此记录已有新变更，不能直接撤销')
  e.undone=sandbox(patches,'undo',id)
  }else{
- await api('undo',{id,requestId:uid()});await refresh();if(page.value==='history')await records()
+ await api('undo',{id,requestId:uid()});await refresh(true);if(page.value==='history')await records()
  }
  note('已撤销，库存已恢复')
  }catch(e){warning(e)}finally{busy.value=false}
@@ -131,16 +145,30 @@ export async function undo(id:number){
 export type Reference={image:string;source:string;name:string}
 export const references=reactive<Record<string,Reference[]>>({})
 const fetching=new Set<string>()
+const refQueue:{key:string;id:string}[]=[]
+let refRunning=0
+const MAX_REF_CONCURRENCY=2
+function pumpRefs(){
+ while(refRunning<MAX_REF_CONCURRENCY&&refQueue.length){
+  const job=refQueue.shift()!
+  if(job.key in references){fetching.delete(job.key);continue}
+  refRunning++
+  api<Reference[]>('reference/'+job.id)
+   .then(list=>{references[job.key]=list})
+   .catch(()=>{references[job.key]=[]})
+   .finally(()=>{fetching.delete(job.key);refRunning--;pumpRefs()})
+ }
+}
 export function refKey(m:Med){return [m.id,m.name,m.alias].join('/')}
 export function selectedRef(m:Med){
  if(!pref.value.refs||demo.value||m.photo||m.reference==='icon')return
  const all=references[refKey(m)]
  return (m.reference?all?.find(x=>x.source===m.reference):null)??all?.[0]
 }
-export async function loadRefs(m:Med){
+export function loadRefs(m:Med){
  const key=refKey(m)
  if(m.photo||!pref.value.refs||demo.value||!m.version||key in references||fetching.has(key))return
  fetching.add(key)
- try{references[key]=await api('reference/'+m.id)}catch{references[key]=[]}finally{fetching.delete(key)}
+ refQueue.push({key,id:m.id})
+ pumpRefs()
 }
-export const restock=(m:Med)=>m.shopping||qty(m)===0||qty(m)!==null&&m.limit!==null&&qty(m)!<=m.limit

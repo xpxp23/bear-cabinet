@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -141,15 +142,28 @@ func (a *App) isAgent(r *http.Request) bool {
 	key := r.Header.Get("Authorization")
 	return a.agent != "" && strings.HasPrefix(key, "Bearer ") && subtle.ConstantTimeCompare([]byte(hash(key[7:])), []byte(a.agent)) == 1
 }
+func (a *App) itemsETag(today string, days int) string {
+	var maxID int64
+	_ = a.db.QueryRow("SELECT COALESCE(MAX(id), 0) FROM events").Scan(&maxID)
+	return fmt.Sprintf(`W/"%d-%s-%d-%s"`, maxID, today, days, build)
+}
 func (a *App) routes() http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/items", func(w http.ResponseWriter, r *http.Request) {
+		today := time.Now().Format(time.DateOnly)
+		days := a.days()
+		tag := a.itemsETag(today, days)
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		items, e := a.list()
 		if e != nil {
 			internal(w, e)
 			return
 		}
-		ok(w, map[string]any{"items": items, "today": time.Now().Format(time.DateOnly), "days": a.days(), "build": build})
+		ok(w, map[string]any{"items": items, "today": today, "days": days, "build": build})
 	})
 	api.HandleFunc("GET /api/history", func(w http.ResponseWriter, r *http.Request) {
 		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
@@ -173,6 +187,7 @@ func (a *App) routes() http.Handler {
 	api.HandleFunc("POST /api/provider/test", a.testProvider)
 	api.HandleFunc("POST /api/backup", a.backupNow)
 	api.HandleFunc("GET /api/export", a.export)
+	api.HandleFunc("POST /api/import", a.importArchive)
 	files := http.FileServer(http.Dir(a.web))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		remote := ip(r)

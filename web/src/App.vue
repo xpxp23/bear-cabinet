@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref,computed,onMounted,onBeforeUnmount,watch,nextTick} from 'vue'
-import {Pill,ShoppingBasket,History,Bell,Settings,Plus,Baby,UserRound,UsersRound,Search,X,LayoutGrid,Rows3,ArrowDownWideNarrow,ChevronDown,ChevronRight,ArrowRight,Copy,LoaderCircle,Undo2,Check,TriangleAlert,Eye,EyeOff,LockKeyhole,ClipboardCheck,PackagePlus,Camera,CalendarClock,RefreshCw,WifiOff,PackageSearch,ListFilter,Info,Smartphone,Boxes} from '@lucide/vue'
-import {type Med,type Group,type Filter,type Entry,labels,qty,blank,groupMatch,match,status,needs,firstDate,asDay,copy,adjust,deplete,active,patch,amount,sources,when,fmtDate} from './domain'
+import {Pill,ShoppingBasket,History,Bell,Settings,Plus,Baby,UserRound,UsersRound,Search,X,LayoutGrid,Rows3,ArrowDownWideNarrow,ChevronDown,ChevronRight,ArrowRight,Copy,LoaderCircle,Undo2,Check,TriangleAlert,Eye,EyeOff,LockKeyhole,ClipboardCheck,PackagePlus,Camera,CalendarClock,RefreshCw,WifiOff,PackageSearch,ListFilter,Info,Smartphone,Boxes,MapPin} from '@lucide/vue'
+import {type Med,type Group,type Filter,type Entry,labels,qty,blank,groupMatch,match,status,needs,firstDate,asDay,copy,adjust,deplete,active,patch,amount,sources,when,fmtDate,duplicateGroups,buildMergePatches} from './domain'
 import {init,ready,activateDemo,demo,exitDemo,items,page,now,pref,group,filter,search,toast,note,warning,current,commit,busy,undo,history,more,records,refresh,error} from './state'
 import Editor from './Editor.vue'
 import Smart from './Smart.vue'
@@ -14,30 +14,55 @@ const config=ref(false),aiConfig=ref(false),alerts=ref(false)
 const editor=ref<{med:Med;mode:'edit'|'quick'|'buy'|'delete'}>()
 const smart=ref<InstanceType<typeof Smart>>()
 const layout=ref(localStorage.getItem('bear-view')||'grid')
-const sort=ref('recent'),find=ref<HTMLInputElement>()
+const sort=ref('recent'),placeFilter=ref(''),find=ref<HTMLInputElement>()
+const searchInput=ref(search.value),composing=ref(false)
+let searchTimer:number
+watch(search,v=>{if(v!==searchInput.value)searchInput.value=v})
+function onSearchInput(){
+ if(composing.value)return
+ clearTimeout(searchTimer)
+ searchTimer=window.setTimeout(()=>{search.value=searchInput.value},180)
+}
+function onCompEnd(){
+ composing.value=false
+ clearTimeout(searchTimer)
+ search.value=searchInput.value
+}
+function clearSearch(){clearTimeout(searchTimer);searchInput.value='';search.value=''}
 const detail=ref(0),pendingUndo=ref<Entry>()
 const tabs=[{key:'cabinet',label:'我的药箱',icon:Pill},{key:'shopping',label:'补货清单',icon:ShoppingBasket},{key:'history',label:'操作记录',icon:History}] as const
 const audiences=[{key:'child',icon:Baby},{key:'adult',icon:UserRound},{key:'all',icon:UsersRound}] as const
 const sizes=computed(()=>Object.fromEntries(audiences.map(x=>[x.key,items.value.filter(m=>groupMatch(m,x.key)).length])))
 const family=computed(()=>items.value.filter(m=>groupMatch(m,group.value)))
+const places=computed(()=>[...new Set(family.value.map(m=>m.place).filter(Boolean))])
+watch(places,list=>{if(placeFilter.value&&!list.includes(placeFilter.value))placeFilter.value=''})
 const filters=computed(()=>Object.entries({all:'全部状态',soon:'即将过期',expired:'已过期',low:'库存不足',empty:'已用完'}).map(([k,label])=>{
  const key=k as Filter
  return {key,label,count:family.value.filter(m=>status(m,pref.value.days,now.value)[key]).length}
 }))
 const results=computed(()=>{
- const list=family.value.filter(m=>match(m,search.value)&&status(m,pref.value.days,now.value)[filter.value])
+ const list=family.value.filter(m=>(!placeFilter.value||m.place===placeFilter.value)&&match(m,search.value)&&status(m,pref.value.days,now.value)[filter.value])
  if(sort.value==='recent')return list.sort((a,b)=>b.updated-a.updated)
  if(sort.value==='date')return list.sort((a,b)=>(asDay(firstDate(a))||'9999').localeCompare(asDay(firstDate(b))||'9999'))
  if(sort.value==='place')return list.sort((a,b)=>(a.place||'龘').localeCompare(b.place||'龘','zh'))
  return list.sort((a,b)=>a.name.localeCompare(b.name,'zh'))
 })
 const shopping=computed(()=>items.value.filter(needs))
+const duplicates=computed(()=>duplicateGroups(items.value))
+async function mergeAllDuplicates(){
+ if(busy.value||!duplicates.value.length)return
+ const patches=duplicates.value.flatMap(g=>buildMergePatches(g))
+ try{await commit(patches,'manual',`已将 ${duplicates.value.length} 组同名药品合并为多批次管理`)}catch(e){warning(e)}
+}
 const reminders=computed(()=>items.value.filter(m=>{const s=status(m,pref.value.days,now.value);return s.low||s.expired||s.soon||s.empty}).sort((a,b)=>(asDay(firstDate(a))||'9999').localeCompare(asDay(firstDate(b))||'9999')))
+const sortLabels:Record<string,string>={recent:'最近更新',date:'有效期优先',name:'药名排序',place:'存放位置'}
+const sortShort:Record<string,string>={recent:'最近',date:'效期',name:'药名',place:'位置'}
 function reason(m:Med){
  const s=status(m,pref.value.days,now.value)
  return [s.expired?'已过期':s.soon?'即将过期':'',s.empty?'已用完':s.low?'库存不足':''].filter(Boolean).join(' · ')
 }
-function resetFilter(g:Group=group.value){group.value=g;filter.value='all';search.value=''}
+function switchGroup(g:Group){group.value=g}
+function resetFilter(g:Group=group.value){group.value=g;filter.value='all';placeFilter.value='';clearSearch()}
 function nav(k:typeof page.value){
  page.value=k
  if(k==='history')records().catch(warning)
@@ -65,6 +90,7 @@ function setLayout(k:string){layout.value=k;localStorage.setItem('bear-view',k)}
 function histTitle(e:Entry){
  if(e.undoOf)return '撤销操作'
  if(e.changes.length>1)return '批量修改'
+ if(!e.changes.length)return '库存记录'
  const {before:b,after:a}=e.changes[0]
  if(!b)return '新增药品'
  if(!a)return '删除药品'
@@ -104,7 +130,7 @@ onMounted(()=>{
  init();ticker=window.setInterval(onlineRefresh,25000)
  document.addEventListener('visibilitychange',onlineRefresh);window.addEventListener('focus',onlineRefresh);window.addEventListener('keydown',shortcut)
 })
-onBeforeUnmount(()=>{window.clearInterval(ticker);document.removeEventListener('visibilitychange',onlineRefresh);window.removeEventListener('focus',onlineRefresh);window.removeEventListener('keydown',shortcut)})
+onBeforeUnmount(()=>{clearTimeout(searchTimer);window.clearInterval(ticker);document.removeEventListener('visibilitychange',onlineRefresh);window.removeEventListener('focus',onlineRefresh);window.removeEventListener('keydown',shortcut)})
 </script>
 <template>
 <div v-if="!ready" class="splash"><img src="/mark.svg" alt=""><LoaderCircle class="spin"/>正在打开药箱</div>
@@ -127,18 +153,23 @@ onBeforeUnmount(()=>{window.clearInterval(ticker);document.removeEventListener('
 <Smart ref="smart" @open="edit" @settings="aiConfig=true;config=true"/>
 <div class="controls">
 <div class="toggle groups" aria-label="按家庭成员筛选">
-<button v-for="g in audiences" :key="g.key" :class="{active:group===g.key}" :aria-pressed="group===g.key" @click="resetFilter(g.key)"><component :is="g.icon"/>{{labels[g.key]}}<em>{{sizes[g.key]}}</em></button>
+<button v-for="g in audiences" :key="g.key" :class="{active:group===g.key}" :aria-pressed="group===g.key" @click="switchGroup(g.key)"><component :is="g.icon"/>{{labels[g.key]}}<em>{{sizes[g.key]}}</em></button>
 </div>
 <div class="right-tools">
-<div class="search"><Search/><input v-model="search" ref="find" inputmode="search" enterkeyhint="search" placeholder="搜索药名、别名或位置" aria-label="搜索药品"><button aria-label="清空搜索" @click="search=''" v-if="search" class="icon-btn"><X/></button><kbd v-else>/</kbd></div>
+<div class="search"><Search/><input v-model="searchInput" ref="find" inputmode="search" enterkeyhint="search" placeholder="搜索药名、别名或位置" aria-label="搜索药品" @input="onSearchInput" @compositionstart="composing=true" @compositionend="onCompEnd"><button aria-label="清空搜索" @click="clearSearch" v-if="searchInput" class="icon-btn"><X/></button><kbd v-else>/</kbd></div>
 <div class="layout-btns"><button class="icon-btn" aria-label="卡片视图" :class="{current:layout==='grid'}" @click="setLayout('grid')"><LayoutGrid/></button><button class="icon-btn" aria-label="列表视图" :class="{current:layout==='list'}" @click="setLayout('list')"><Rows3/></button></div>
 </div>
 </div>
 <div class="filter-row">
 <div class="filters" aria-label="按库存状态筛选"><button v-for="f in filters" :key="f.key" :class="[f.key,{selected:filter===f.key}]" @click="filter=f.key" :aria-label="f.label"><i v-if="f.key!=='all'"></i><span class="lg-filter">{{f.label}}</span><span class="sm-filter">{{({all:'全部',soon:'临期',expired:'过期',low:'不足',empty:'用完',has:'有'})[f.key]}}</span><em v-if="f.key!=='all'">{{f.count}}</em></button></div>
-<label class="sort"><ArrowDownWideNarrow/><span>{{({recent:'最近更新',date:'有效期优先',name:'药名排序',place:'存放位置'} as Record<string,string>)[sort]}}</span><ChevronDown/>
+<div class="filter-actions">
+<label v-if="places.length>=2" class="sort place-sort" :class="{picked:!!placeFilter}"><MapPin/><span>{{placeFilter||'全部位置'}}</span><ChevronDown/>
+<select aria-label="按位置筛选" v-model="placeFilter"><option value="">全部位置</option><option v-for="p in places" :key="p" :value="p">{{p}}</option></select></label>
+<label class="sort"><ArrowDownWideNarrow/><span class="lg-filter">{{sortLabels[sort]}}</span><span class="sm-filter">{{sortShort[sort]}}</span><ChevronDown/>
 <select aria-label="排序" v-model="sort"><option value="recent">最近更新</option><option value="date">有效期优先</option><option value="name">药名排序</option><option value="place">存放位置</option></select></label>
 </div>
+</div>
+<div v-if="duplicates.length" class="notice dup-banner"><Boxes/><span>发现「{{duplicates[0][0].name}}」{{duplicates.length>1?`等 ${duplicates.length} 组`:''}}同名多品牌/多批次药品（共 {{duplicates.reduce((s,g)=>s+g.length,0)}} 条），可合并为单条多批次管理并标注原研品牌</span><button class="secondary sm-btn" :disabled="busy" @click="mergeAllDuplicates">一键合并</button></div>
 <TransitionGroup v-if="results.length" name="cards" tag="div" class="card-grid" :class="layout">
 <Card v-for="m in results" :key="m.id" :m="m" @edit="edit" @step="step" @act="act"/>
 </TransitionGroup>
@@ -166,7 +197,7 @@ onBeforeUnmount(()=>{window.clearInterval(ticker);document.removeEventListener('
 <article v-for="e in history" :key="e.id">
 <div class="spread"><div class="event-time"><time>{{when(e.at)}}</time><span>{{sources[e.source]}}</span></div><button v-if="!e.undone&&!e.undoOf" class="textbtn" @click="pendingUndo=e"><Undo2/>撤销</button><small v-else>{{e.undone?'已撤销':'已恢复'}}</small></div>
 <button class="event-body" @click="detail=detail===e.id?0:e.id">
-<MedImage :m="(e.changes[0].after||e.changes[0].before)!" plain/>
+<MedImage v-if="e.changes.length" :m="(e.changes[0].after||e.changes[0].before)!" plain/>
 <div class="grow"><strong>{{histTitle(e)}}</strong>
 <p v-for="(d,i) of e.changes" :key="i">{{(d.after||d.before)?.name}}　{{d.before?amount(d.before)+' → ':''}}{{d.after?amount(d.after):'已删除'}}</p>
 </div><ChevronDown :class="{turn:detail===e.id}"/></button>

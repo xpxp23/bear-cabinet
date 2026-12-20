@@ -316,3 +316,45 @@ func TestReferenceFilter(t *testing.T) {
 		}
 	}
 }
+
+func TestETagPhotoCacheAndImport(t *testing.T) {
+	a := testApp(t)
+	c := localClient(t, a)
+	first := c.call(t, "items", nil)
+	etag := first.Header().Get("ETag")
+	if first.Code != 200 || etag == "" {
+		t.Fatalf("missing ETag: %d %q", first.Code, etag)
+	}
+	req := httptest.NewRequest("GET", "http://127.0.0.1:8088/api/items", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("If-None-Match", etag)
+	w := httptest.NewRecorder()
+	c.handler.ServeHTTP(w, req)
+	if w.Code != http.StatusNotModified {
+		t.Fatalf("expected 304, got %d", w.Code)
+	}
+	data := sampleJPEG(t)
+	var photo map[string]string
+	must(t, json.Unmarshal(c.call(t, "photos", data).Body.Bytes(), &photo))
+	pRes := c.call(t, "photos/"+photo["key"], nil)
+	if !strings.Contains(pRes.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("photo cache header missing immutable: %q", pRes.Header().Get("Cache-Control"))
+	}
+	m := fixture("导入测试药")
+	m.Photo = photo["key"]
+	_, e := a.apply(change(m), 0)
+	must(t, e)
+	var buf bytes.Buffer
+	must(t, a.archive(&buf))
+	a2 := testApp(t)
+	c2 := localClient(t, a2)
+	imp := c2.call(t, "import", buf.Bytes())
+	if imp.Code != 200 || !strings.Contains(imp.Body.String(), `"imported":1`) {
+		t.Fatalf("import failed: %d %s", imp.Code, imp.Body.String())
+	}
+	restored, e := a2.list()
+	must(t, e)
+	if len(restored) != 1 || restored[0].Name != "导入测试药" || restored[0].Photo != photo["key"] {
+		t.Fatalf("unexpected restored data: %+v", restored)
+	}
+}

@@ -132,14 +132,25 @@ func (a *App) reference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := "ref-" + hash(name+"#"+brand)
+
+	// Narrow lock scope: only protect cache read and rate-limit slot reservation,
+	// never hold refMu across sleep or external HTTP I/O.
 	refMu.Lock()
-	defer refMu.Unlock()
 	var cached cachedRefs
 	if json.Unmarshal([]byte(a.cfg(key)), &cached) == nil && time.Now().Unix() < cached.At {
+		refMu.Unlock()
 		ok(w, cached.Links)
 		return
 	}
-	if wait := time.Until(nextQuery); wait > 0 {
+	now := time.Now()
+	slot := now
+	if nextQuery.After(now) {
+		slot = nextQuery
+	}
+	nextQuery = slot.Add(800 * time.Millisecond)
+	refMu.Unlock()
+
+	if wait := time.Until(slot); wait > 0 {
 		select {
 		case <-r.Context().Done():
 			return
@@ -150,7 +161,15 @@ func (a *App) reference(w http.ResponseWriter, r *http.Request) {
 		ok(w, empty)
 		return
 	}
-	nextQuery = time.Now().Add(800 * time.Millisecond)
+	// Re-check cache in case another request populated it while we waited.
+	refMu.Lock()
+	if json.Unmarshal([]byte(a.cfg(key)), &cached) == nil && time.Now().Unix() < cached.At {
+		refMu.Unlock()
+		ok(w, cached.Links)
+		return
+	}
+	refMu.Unlock()
+
 	ctx, cancel := context.WithTimeout(r.Context(), 7*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", "https://ypk.39.net/search/"+url.PathEscape(name)+"/", nil)
@@ -175,6 +194,8 @@ func (a *App) reference(w http.ResponseWriter, r *http.Request) {
 	}
 	cached.At = time.Now().Add(ttl).Unix()
 	packed, _ := json.Marshal(cached)
+	refMu.Lock()
 	_ = a.saveCfg(key, string(packed))
+	refMu.Unlock()
 	ok(w, cached.Links)
 }

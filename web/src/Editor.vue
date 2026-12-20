@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import {computed,ref,nextTick,watch} from 'vue'
+import {computed,ref,nextTick,watch,onBeforeUnmount} from 'vue'
 import {Baby,UserRound,UsersRound,ChevronDown,Camera,Plus,Trash2,PackageCheck,Check,MapPin,ShoppingCart,Image as ImageIcon,ArrowUpRight,Info,Minus,PencilLine} from '@lucide/vue'
-import {type Med,type Audience,copy,batch,uid,amount,qty,patch,guessUnit,guessIcon,active,validate,labels,fmtDate,until} from './domain'
-import {items,pref,commit,busy,selectedRef,references,refKey,upload,group,filter,search,page,demo} from './state'
+import {type Med,type Audience,copy,batch,uid,amount,qty,patch,guessUnit,guessIcon,active,validate,labels,fmtDate,until,norm,isOriginatorBrand,medBrands,mergeAliasList} from './domain'
+import {items,pref,commit,busy,selectedRef,references,refKey,upload,group,filter,search,page,demo,now} from './state'
 import {prepare,type Photo} from './photo'
 import Sheet from './Sheet.vue'
 import MedImage from './MedImage.vue'
@@ -23,7 +23,9 @@ const title=computed(()=>mode.value==='delete'?'删除药品':mode.value==='buy'
 const q=computed(()=>qty(m.value))
 const picker=ref<HTMLInputElement>()
 const monthly=ref(b.value.expiry.length===7)
-const duplicate=computed(()=>isNew.value&&items.value.find(x=>x.name===m.value.name.trim()&&x.spec===m.value.spec&&x.alias===m.value.alias))
+const duplicate=computed(()=>isNew.value&&norm(m.value.name)&&items.value.find(x=>norm(x.name)===norm(m.value.name)))
+function clearCover(){if(cover.value){URL.revokeObjectURL(cover.value.url);cover.value=undefined}}
+onBeforeUnmount(clearCover)
 watch(()=>m.value.name,v=>{
  if(!isNew.value)return
  if(!manualIcon.value)m.value.icon=guessIcon(v)
@@ -41,12 +43,19 @@ function toggleDate(){
  monthly.value=!monthly.value
  if(b.value.expiry)b.value.expiry=monthly.value?b.value.expiry.slice(0,7):''
 }
+function batchState(x:Med['batches'][number]){
+ if(!x.expiry||x.qty===0)return ''
+ const left=until(x.expiry,now.value)
+ if(left<0)return 'expired'
+ if(left<=pref.value.days)return 'soon'
+ return ''
+}
 async function pick(e:Event){
  const input=e.target as HTMLInputElement,file=input.files?.[0]
  if(!file)return
  try{
  const p=await prepare(file)
- if(cover.value)URL.revokeObjectURL(cover.value.url)
+ clearCover()
  cover.value=p;m.value.photo=p.url;icons.value=false
  }catch(e){msg.value=(e as Error).message}
  finally{input.value=''}
@@ -63,8 +72,11 @@ async function save(remove=false){
  saving.value=true
  try{
  const result=copy(v);result.name=result.name.trim()
+ const allBrands=medBrands(result)
+ if(allBrands.length>1)result.alias=mergeAliasList(allBrands)
  if(!remove&&cover.value)result.photo=await upload(cover.value)
- if(mode.value==='buy'||(qty(props.med)===0&&q.value!==0))result.shopping=false
+ const oldQty=qty(props.med),newQty=q.value
+ if(mode.value==='buy'||(oldQty===0&&newQty!==0)||(result.shopping&&newQty!==null&&oldQty!==null&&newQty>oldQty&&(result.limit===null||newQty>result.limit)))result.shopping=false
  await commit([patch(result,remove)],mode.value==='quick'?'quick':'manual',mode.value==='buy'?v.name+' 已补货':undefined,request)
  if(!remove&&(isNew.value||page.value==='cabinet')){
  if(v.audience!=='both'&&group.value!=='all')group.value=v.audience
@@ -86,13 +98,13 @@ async function save(remove=false){
 <button type="button" class="edit-image" :aria-expanded="icons" aria-label="更换药品图片" @click="icons=!icons"><MedImage :m="m"/><span><Camera/></span></button>
 <label class="grow">药品名称 <b class="required">*</b><input v-model="m.name" :autofocus="isNew" maxlength="80" placeholder="输入药名即可保存" required enterkeyhint="done"></label>
 </div>
-<div v-if="duplicate" class="notice warn">已收录同名同规格药品，建议直接补货。<button type="button" class="textbtn" @click="m=copy(duplicate);cover=undefined;addBatch();mode='buy'">给它补货</button></div>
+<div v-if="duplicate" class="notice warn">药箱里已有同名药品，建议直接作为新批次补货。<button type="button" class="textbtn" @click="m=copy(duplicate);clearCover();addBatch();mode='buy'">给它补货</button></div>
 <div v-if="icons" class="lightbox stack">
 <template v-if="candidates?.length"><strong>选择包装参考图</strong>
-<div class="icon-choices"><button type="button" v-for="x in candidates" :key="x.source" :class="{picked:refPic?.source===x.source}" :title="x.name" @click="m.reference=x.source;m.photo='';cover=undefined;icons=false"><img :src="x.image" :alt="x.name" referrerpolicy="no-referrer"></button></div></template>
+<div class="icon-choices"><button type="button" v-for="x in candidates" :key="x.source" :class="{picked:refPic?.source===x.source}" :title="x.name" @click="m.reference=x.source;m.photo='';clearCover();icons=false"><img :src="x.image" :alt="x.name" referrerpolicy="no-referrer"></button></div></template>
 <strong>通用图标</strong>
-<div class="icon-choices"><button v-for="(n,i) of names" :key="n" type="button" :title="n" :class="{picked:i===m.icon&&!m.photo&&!refPic}" @click="m.icon=i;m.reference='icon';manualIcon=true;cover=undefined;m.photo='';icons=false"><img :src="'/media/'+i+'.webp'" :alt="n"></button></div>
-<div class="flex"><button type="button" class="textbtn" @click="picker?.click()"><ImageIcon/> 选一张照片</button><button type="button" v-if="m.photo" class="textbtn danger-text" @click="cover=undefined;m.photo=''">移除照片</button></div>
+<div class="icon-choices"><button v-for="(n,i) of names" :key="n" type="button" :title="n" :class="{picked:i===m.icon&&!m.photo&&!refPic}" @click="m.icon=i;m.reference='icon';manualIcon=true;clearCover();m.photo='';icons=false"><img :src="'/media/'+i+'.webp'" :alt="n"></button></div>
+<div class="flex"><button type="button" class="textbtn" @click="picker?.click()"><ImageIcon/> 选一张照片</button><button type="button" v-if="m.photo" class="textbtn danger-text" @click="clearCover();m.photo=''">移除照片</button></div>
 <small v-if="pref.refs">点击通用图标即可替换不合适的参考图。</small>
 <input type="file" ref="picker" accept="image/*" hidden @change="pick">
 </div>
@@ -105,7 +117,7 @@ async function save(remove=false){
 <div v-else class="mini-med"><MedImage :m="m"/><div><h3>{{m.name}}</h3><p>{{m.spec}} {{m.spec?'· ':''}}原库存 {{amount(med)}}</p></div></div>
 <div v-if="mode!=='buy'&&(m.batches.length>1||!isNew)" class="batches">
 <div class="spread"><strong>库存批次 · 合计 {{amount(m)}}</strong><button type="button" class="textbtn" @click="addBatch"><Plus/>新增批次</button></div>
-<div class="batch-tabs"><button type="button" v-for="(x,i) in m.batches" :key="x.id" :class="{selected:chosen===x.id}" @click="chosen=x.id">批次 {{i+1}} · {{x.qty===null?'有':x.qty===0?'用完':x.qty+m.unit}}<small>{{x.expiry?fmtDate(x.expiry)+' 到期':'效期未录'}}</small></button></div>
+<div class="batch-tabs"><button type="button" v-for="(x,i) in m.batches" :key="x.id" :class="[{selected:chosen===x.id},batchState(x)]" @click="chosen=x.id"><span>批次 {{i+1}} · {{x.qty===null?'有':x.qty===0?'用完':x.qty+m.unit}}</span><small v-if="x.brand" class="batch-brand">{{x.brand}}<em v-if="x.original||isOriginatorBrand(x.brand)" class="orig-badge">原研</em></small><small v-if="x.lot" class="batch-lot">{{x.lot}}</small><small>{{x.expiry?fmtDate(x.expiry)+' 到期':'效期未录'}}</small></button></div>
 </div>
 <div>
 <div class="spread field-title"><strong>{{mode==='buy'?'本次买入':m.batches.length>1?'本批库存':'当前库存'}}</strong>
@@ -120,6 +132,7 @@ async function save(remove=false){
 <div class="flex"><input aria-label="有效期" :type="monthly?'month':'date'" v-model="b.expiry" min="1901-01-01" max="2199-12-31"><button type="button" class="textbtn" v-if="b.expiry" @click="b.expiry=''">清除</button></div>
 <small v-if="b.expiry&&until(b.expiry)<0" class="danger-text">当前所填有效期已过。</small>
 </div>
+<div v-if="m.batches.length>1||mode==='buy'||b.brand" class="brand-row"><label class="grow">本批品牌<input v-model.trim="b.brand" maxlength="60" placeholder="例如 普米克令舒 / 雾舒" @input="isOriginatorBrand(b.brand)&&(b.original=true)"></label><label class="orig-check"><input type="checkbox" v-model="b.original">原研药</label></div>
 <label>存放位置<input v-model.trim="m.place" maxlength="100" placeholder="例如 客厅药箱第二层"></label>
 <div class="quick-tags" v-if="locations.length"><button type="button" v-for="p in locations" :key="p" @click="m.place=p"><MapPin/>{{p}}</button></div>
 <button type="button" class="more-fields" @click="extra=!extra"><span>{{extra?'收起其他信息':'更多信息'}} <small v-if="!extra">别名、规格、提醒、开封日期</small></span><ChevronDown :class="{turn:extra}"/></button>

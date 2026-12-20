@@ -86,3 +86,23 @@ dialog,dialog.wide{width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 
 .multi-pic svg:last-child{width:12px}.multi-pic:hover{color:#004d3b}
 @media(max-width:580px){.smart-foot:has(.cloud-text)>span{display:none}.multi-pic{font-size:12px}.cloud-text{font-size:12px}.smart-foot{min-height:20px}}
 @media(max-width:355px){.smart-foot>span{display:none}}
+@media(max-width:720px){
+ .bear{width:132px;top:4px;right:4px}
+ .filters button{background:#ffffffb8;border:1px solid #e4ece9}
+ .filters .selected{border-color:#b6e6d8}
+ .filter-actions{gap:6px}
+ .sort{width:auto;padding:0 7px;gap:4px;height:30px;border-radius:8px;background:#fff;border:1px solid #e2ebe7;box-shadow:none;font-size:12px}
+ .sort .sm-filter{display:inline}
+ .place-sort{max-width:96px}
+ .list .more{display:block;top:8px;right:6px}
+ .list .stock-line{padding-right:32px}
+}
+@media(max-width:580px){
+ .smart-foot:has(.ai-mode-switch)>span{display:none}
+ .smart-foot:has(.ai-mode-switch) .dot{display:none}
+}
+@media(max-width:720px) and (prefers-color-scheme:dark){
+ nav{background:#14201df2;border-top-color:#233531}
+ .filters button,.sort{background:#182623;border-color:#283d38}
+ .filters .selected{background:#153b32;border-color:#2a6f5f}
+}

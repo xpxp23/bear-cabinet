@@ -16,12 +16,14 @@ import (
 
 // A null quantity means explicitly present, uncounted. Zero is depleted.
 type Batch struct {
-	ID     string   `json:"id"`
-	Qty    *float64 `json:"qty"`
-	Expiry string   `json:"expiry"`
-	Opened string   `json:"opened"`
-	Added  string   `json:"added"`
-	Lot    string   `json:"lot"`
+	ID       string   `json:"id"`
+	Qty      *float64 `json:"qty"`
+	Expiry   string   `json:"expiry"`
+	Opened   string   `json:"opened"`
+	Added    string   `json:"added"`
+	Lot      string   `json:"lot"`
+	Brand    string   `json:"brand,omitempty"`
+	Original bool     `json:"original,omitempty"`
 }
 type Medicine struct {
 	ID        string   `json:"id"`
@@ -134,7 +136,7 @@ func (a *App) validate(m *Medicine) error {
 	ids := map[string]bool{}
 	for i := range m.Batches {
 		b := &m.Batches[i]
-		if !validID.MatchString(b.ID) || ids[b.ID] || !validNum(b.Qty) || !dateOK(b.Expiry, true) || !dateOK(b.Opened, false) || !dateOK(b.Added, false) || len(b.Lot) > 180 {
+		if !validID.MatchString(b.ID) || ids[b.ID] || !validNum(b.Qty) || !dateOK(b.Expiry, true) || !dateOK(b.Opened, false) || !dateOK(b.Added, false) || len(b.Lot) > 180 || utf8.RuneCountInString(b.Brand) > 60 || strings.ContainsRune(b.Brand, 0) {
 			return errInvalid
 		}
 		if b.Added == "" {

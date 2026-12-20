@@ -30,6 +30,10 @@ export async function prepare(file:File):Promise<Photo>{
 }
 let worker:Worker|null=null
 let stopTimer:number
+let abortActive:(()=>void)|null=null
+export function cancelOCR(){
+ if(abortActive){abortActive();abortActive=null}
+}
 export async function localOCR(photo:Photo,progress:(s:string)=>void){
  const ctx=await pixels(photo.url,1800),{width,height}=ctx.canvas
  const {data}=ctx.getImageData(0,0,width,height)
@@ -37,13 +41,15 @@ export async function localOCR(photo:Photo,progress:(s:string)=>void){
  return new Promise<Line[]>((resolve,reject)=>{
  clearTimeout(stopTimer)
  const w=worker??=new Worker(new URL('./ocr.worker.ts',import.meta.url),{type:'module'})
- const error=()=>{clearTimeout(limit);w.terminate();worker=null;reject(Error('本地识别未成功，仍可手填或切换云端视觉'))}
+ const cleanup=()=>{clearTimeout(limit);abortActive=null}
+ const error=()=>{cleanup();w.terminate();worker=null;reject(Error('本地识别未成功，仍可手填或切换云端视觉'))}
+ abortActive=()=>{cleanup();w.terminate();worker=null;reject(Error('已取消识别'))}
  const limit=window.setTimeout(error,90000)
  w.onerror=error
  w.onmessage=({data:v})=>{
  if(v.error){console.warn(v.error);error()}
  else if(v.message)progress(v.message)
- else if(v.lines){clearTimeout(limit);resolve(v.lines);stopTimer=window.setTimeout(()=>{w.terminate();worker=null},90000)}
+ else if(v.lines){cleanup();resolve(v.lines);stopTimer=window.setTimeout(()=>{w.terminate();worker=null},90000)}
  }
  w.postMessage({data,width,height},[data.buffer])
  })
