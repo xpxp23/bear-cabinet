@@ -162,7 +162,7 @@ func openDB(dir string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS heads(id TEXT PRIMARY KEY, version INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, source TEXT, changes TEXT, undoOf INTEGER NOT NULL DEFAULT 0, undone INTEGER NOT NULL DEFAULT 0, requestID TEXT UNIQUE);
  CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT NOT NULL);
- DELETE FROM config WHERE k='pass'; DROP TABLE IF EXISTS sessions;`)
+ CREATE TABLE IF NOT EXISTS auth_sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL);`)
 	if err != nil {
 		db.Close()
 		return nil, err

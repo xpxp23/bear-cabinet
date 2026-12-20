@@ -41,13 +41,14 @@ func (a *App) provider() Provider {
 }
 func (a *App) settings(w http.ResponseWriter, r *http.Request) {
 	p := a.provider()
-	ok(w, map[string]any{"days": a.days(), "service": p.Service, "model": p.Model, "baseUrl": p.BaseURL, "cloud": p.Key != "", "custom": endpoints["custom"] != "", "lastBackup": a.cfg("lastBackup"), "backups": len(a.backupList()), "agent": a.agent != "", "refs": a.cfg("references") != "off"})
+	ok(w, map[string]any{"days": a.days(), "service": p.Service, "model": p.Model, "baseUrl": p.BaseURL, "cloud": p.Key != "", "custom": endpoints["custom"] != "", "lastBackup": a.cfg("lastBackup"), "backups": len(a.backupList()), "backupDays": a.backupDays(), "backupBytes": a.backupSize(), "hasPassword": a.hasPassword(), "agent": a.agent != "", "refs": a.cfg("references") != "off"})
 }
 func (a *App) saveSettings(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Days     int       `json:"days"`
-		Provider *Provider `json:"provider"`
-		Refs     *bool     `json:"refs"`
+		Days       int       `json:"days"`
+		BackupDays *int      `json:"backupDays"`
+		Provider   *Provider `json:"provider"`
+		Refs       *bool     `json:"refs"`
 	}
 	if !readBody(w, r, &input, 8192) {
 		return
@@ -78,6 +79,17 @@ func (a *App) saveSettings(w http.ResponseWriter, r *http.Request) {
 			internal(w, e)
 			return
 		}
+	}
+	if input.BackupDays != nil {
+		if *input.BackupDays < 1 || *input.BackupDays > 90 {
+			fail(w, 400, "备份保留天数应为 1 至 90 的整数")
+			return
+		}
+		if e := a.saveCfg("backupDays", stringInt(*input.BackupDays)); e != nil {
+			internal(w, e)
+			return
+		}
+		_ = a.pruneBackups(time.Now())
 	}
 	if e := a.saveCfg("days", stringInt(input.Days)); e != nil {
 		internal(w, e)

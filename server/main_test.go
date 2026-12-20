@@ -358,3 +358,96 @@ func TestETagPhotoCacheAndImport(t *testing.T) {
 		t.Fatalf("unexpected restored data: %+v", restored)
 	}
 }
+
+func TestRemotePasswordAuth(t *testing.T) {
+	a := testApp(t)
+	a.lan = netip.MustParsePrefix("10.23.7.0/24")
+	a.host = "10.23.7.42:8786"
+	h := a.routes()
+
+	// Without password: external request is blocked with 403
+	req := httptest.NewRequest("GET", "/api/items", nil)
+	req.RemoteAddr = "203.0.113.5:50000"
+	req.Host = "med.example.com"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 403 {
+		t.Fatalf("expected 403 without password, got %d", w.Code)
+	}
+
+	// Set password from LAN
+	setReq := httptest.NewRequest("POST", "/api/password", strings.NewReader(`{"current":"","next":"secret123"}`))
+	setReq.RemoteAddr = "10.23.7.88:50000"
+	setReq.Host = a.host
+	setReq.Header.Set("Content-Type", "application/json")
+	setReq.Header.Set("X-Cabinet", "1")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, setReq)
+	if w.Code != 200 || !a.hasPassword() {
+		t.Fatalf("set password failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// LAN still accesses without password
+	lanReq := httptest.NewRequest("GET", "/api/items", nil)
+	lanReq.RemoteAddr = "10.23.7.88:50001"
+	lanReq.Host = a.host
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, lanReq)
+	if w.Code != 200 {
+		t.Fatalf("LAN should bypass password, got %d", w.Code)
+	}
+
+	// External / port-forwarded request gets 401 on /api/items
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 401 {
+		t.Fatalf("expected 401 for unauthenticated remote, got %d", w.Code)
+	}
+
+	// Forwarded proxy request from loopback is also treated as remote
+	fwdReq := httptest.NewRequest("GET", "/api/items", nil)
+	fwdReq.RemoteAddr = "127.0.0.1:50002"
+	fwdReq.Host = "med.example.com"
+	fwdReq.Header.Set("X-Forwarded-For", "203.0.113.9")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, fwdReq)
+	if w.Code != 401 {
+		t.Fatalf("expected 401 for proxied remote, got %d", w.Code)
+	}
+
+	// Login from external IP
+	loginReq := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"password":"secret123"}`))
+	loginReq.RemoteAddr = "203.0.113.5:50003"
+	loginReq.Host = "med.example.com"
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.Header.Set("X-Cabinet", "1")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, loginReq)
+	if w.Code != 200 || len(w.Result().Cookies()) == 0 {
+		t.Fatalf("login failed: %d %s", w.Code, w.Body.String())
+	}
+	cookie := w.Result().Cookies()[0]
+
+	// Authenticated remote request succeeds
+	authed := httptest.NewRequest("GET", "/api/items", nil)
+	authed.RemoteAddr = "203.0.113.5:50004"
+	authed.Host = "med.example.com"
+	authed.AddCookie(cookie)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, authed)
+	if w.Code != 200 {
+		t.Fatalf("authenticated remote failed: %d", w.Code)
+	}
+}
+
+func TestBackupPruneOld(t *testing.T) {
+	a := testApp(t)
+	now := time.Now()
+	must(t, a.snapshot(now.AddDate(0, 0, -40)))
+	must(t, a.snapshot(now.AddDate(0, 0, -20)))
+	must(t, a.snapshot(now))
+	list := a.backupList()
+	if len(list) != 1 {
+		t.Fatalf("expected old backups pruned to 1, got %v", list)
+	}
+}

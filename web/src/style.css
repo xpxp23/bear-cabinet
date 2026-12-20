@@ -209,3 +209,12 @@ kbd{font:13px Arial,sans-serif;background:#f6f9f8;border:1px solid #e4eae8;color
 @media (prefers-color-scheme:dark){
  .tag.originator{background:#3a2c12;color:#f5c96b;border-color:#6b4e1b}
 }
+
+.auth-gate{min-height:100dvh;display:grid;place-items:center;padding:20px}
+.auth-card{width:min(100%,380px);background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:0 16px 40px rgba(15,43,39,.08)}
+.auth-brand{display:flex;align-items:center;gap:12px}
+.auth-brand img{width:44px;height:44px}
+.auth-brand h1{margin:0;font-size:20px}
+.auth-brand p{margin:2px 0 0;font-size:13px}
+.pass-field{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.pass-field input{border:none;background:transparent;padding:8px 0;flex:1;min-width:0;outline:none}

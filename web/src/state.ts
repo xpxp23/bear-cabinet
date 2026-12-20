@@ -1,10 +1,10 @@
 import {ref,reactive} from 'vue'
 import {type Group,type Med,type Source,type Patch,type Entry,type Pref,type Filter,daysLater,copy,uid,blank,amount,today,qty,batch,guessUnit} from './domain'
 import type {Photo} from './photo'
-export const demo=ref(false), busy=ref(false),ready=ref(false),error=ref('')
+export const demo=ref(false), busy=ref(false),ready=ref(false),error=ref(''),authRequired=ref(false),accessMode=ref<'lan'|'remote'>('lan')
 export const page=ref<'cabinet'|'shopping'|'history'>('cabinet'),group=ref<Group>('child'),filter=ref<Filter>('all'),search=ref(''),now=ref(today())
 export const items=ref<Med[]>([]),history=ref<Entry[]>([]),more=ref(false)
-export const pref=ref<Pref>({days:90,service:'',model:'',baseUrl:'',refs:false,cloud:false,custom:false,agent:false,lastBackup:'',backups:0})
+export const pref=ref<Pref>({days:90,service:'',model:'',baseUrl:'',refs:false,cloud:false,custom:false,agent:false,lastBackup:'',backups:0,backupDays:14,backupBytes:0,hasPassword:false})
 export const toast=ref<{text:string;undo?:number;bad?:boolean}>()
 let dismiss:number
 export function note(text:string,undo?:number,bad=false){
@@ -27,14 +27,32 @@ export async function api<T=any>(path:string,payload?:unknown,method?:string,sig
  }
  let result
  try{result=await r.json()}catch{throw Error('服务暂时不可用，请刷新重试')}
+ if(r.status===401&&result?.authRequired){authRequired.value=true;throw Error(result.error||'请输入访问密码')}
  if(!r.ok)throw Error(result.error||'操作没有完成，请重试')
  return result
 }
 export async function init(){
  ready.value=false;error.value=''
- try{await Promise.all([refresh(true),settings()])}
+ try{
+  const sess=await api<{access?:'lan'|'remote';authRequired?:boolean;authenticated?:boolean;hasPassword?:boolean}>('session')
+  accessMode.value=sess.access||'lan'
+  if(sess.hasPassword!==undefined)pref.value.hasPassword=sess.hasPassword
+  if(sess.authRequired&&!sess.authenticated){authRequired.value=true;return}
+  authRequired.value=false
+  await Promise.all([refresh(true),settings()])
+ }
  catch(e){error.value=(e as Error).message}
  finally{ready.value=true}
+}
+export async function login(password:string){
+ await api('auth/login',{password})
+ authRequired.value=false
+ await init()
+}
+export async function logout(){
+ try{await api('auth/logout',{})}catch{}
+ reset()
+ authRequired.value=true
 }
 export function reset(){
  epoch++;itemsEtag='';demo.value=false;items.value=[];history.value=[];filter.value='all';search.value='';group.value='child';page.value='cabinet';toast.value=undefined
@@ -55,8 +73,9 @@ export async function refresh(force=false){
  catch{throw Error('连不上药箱，请检查家庭 Wi-Fi 后重试')}
  if(epoch!==id)return
  if(r.status===304){error.value='';return}
- let result:{items:Med[];days:number;today:string;error?:string}
+ let result:{items:Med[];days:number;today:string;error?:string;authRequired?:boolean}
  try{result=await r.json()}catch{throw Error('服务暂时不可用，请刷新重试')}
+ if(r.status===401&&result?.authRequired){authRequired.value=true;throw Error(result.error||'请输入访问密码')}
  if(!r.ok)throw Error(result.error||'操作没有完成，请重试')
  if(epoch!==id)return
  itemsEtag=r.headers.get('ETag')||''

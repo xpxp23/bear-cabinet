@@ -2,7 +2,7 @@
 import {ref,computed,onMounted,onBeforeUnmount,watch,nextTick} from 'vue'
 import {Pill,ShoppingBasket,History,Bell,Settings,Plus,Baby,UserRound,UsersRound,Search,X,LayoutGrid,Rows3,ArrowDownWideNarrow,ChevronDown,ChevronRight,ArrowRight,Copy,LoaderCircle,Undo2,Check,TriangleAlert,Eye,EyeOff,LockKeyhole,ClipboardCheck,PackagePlus,Camera,CalendarClock,RefreshCw,WifiOff,PackageSearch,ListFilter,Info,Smartphone,Boxes,MapPin} from '@lucide/vue'
 import {type Med,type Group,type Filter,type Entry,labels,qty,blank,groupMatch,match,status,needs,firstDate,asDay,copy,adjust,deplete,active,patch,amount,sources,when,fmtDate,duplicateGroups,buildMergePatches} from './domain'
-import {init,ready,activateDemo,demo,exitDemo,items,page,now,pref,group,filter,search,toast,note,warning,current,commit,busy,undo,history,more,records,refresh,error} from './state'
+import {init,ready,activateDemo,demo,exitDemo,items,page,now,pref,group,filter,search,toast,note,warning,current,commit,busy,undo,history,more,records,refresh,error,authRequired,login} from './state'
 import Editor from './Editor.vue'
 import Smart from './Smart.vue'
 import Sheet from './Sheet.vue'
@@ -10,7 +10,8 @@ import Card from './Card.vue'
 import Config from './Config.vue'
 import MedImage from './MedImage.vue'
 import {copyText} from './exports'
-const config=ref(false),aiConfig=ref(false),alerts=ref(false)
+const config=ref(false),aiConfig=ref(false),alerts=ref(false),passInput=ref(''),showPass=ref(false),authError=ref(''),authBusy=ref(false)
+async function unlock(){if(authBusy.value||!passInput.value)return;authBusy.value=true;authError.value='';try{await login(passInput.value);passInput.value=''}catch(e){authError.value=(e as Error).message}finally{authBusy.value=false}}
 const editor=ref<{med:Med;mode:'edit'|'quick'|'buy'|'delete'}>()
 const smart=ref<InstanceType<typeof Smart>>()
 const layout=ref(localStorage.getItem('bear-view')||'grid')
@@ -134,6 +135,14 @@ onBeforeUnmount(()=>{clearTimeout(searchTimer);window.clearInterval(ticker);docu
 </script>
 <template>
 <div v-if="!ready" class="splash"><img src="/mark.svg" alt=""><LoaderCircle class="spin"/>正在打开药箱</div>
+<div v-else-if="authRequired" class="auth-gate">
+<form class="auth-card stack" @submit.prevent="unlock">
+<div class="auth-brand"><img src="/mark.svg" alt=""><div><h1>小熊药箱</h1><p class="muted">当前为非局域网访问，请输入密码解锁</p></div></div>
+<div class="pass-field"><LockKeyhole/><input :type="showPass?'text':'password'" v-model="passInput" placeholder="输入访问密码" autocomplete="current-password" autofocus required><button type="button" class="icon-btn" :aria-label="showPass?'隐藏密码':'显示密码'" @click="showPass=!showPass"><EyeOff v-if="showPass"/><Eye v-else/></button></div>
+<p v-if="authError" class="err" role="alert">{{authError}}</p>
+<button class="primary full" type="submit" :disabled="authBusy||!passInput"><LoaderCircle v-if="authBusy" class="spin"/><LockKeyhole v-else/>{{authBusy?'正在验证…':'解锁进入'}}</button>
+</form>
+</div>
 <template v-else>
 <header class="mast"><div class="container mast-inner">
 <button class="brand" @click="nav('cabinet');resetFilter('child')"><img src="/mark.svg" alt="">小熊药箱</button>

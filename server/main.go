@@ -38,6 +38,8 @@ type App struct {
 	backup          sync.Mutex
 	ai              chan struct{}
 	compatible      http.RoundTripper
+	authMu          sync.Mutex
+	authFails       map[string][]time.Time
 }
 
 func hash(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToString(v[:]) }
@@ -188,20 +190,14 @@ func (a *App) routes() http.Handler {
 	api.HandleFunc("POST /api/backup", a.backupNow)
 	api.HandleFunc("GET /api/export", a.export)
 	api.HandleFunc("POST /api/import", a.importArchive)
+	api.HandleFunc("POST /api/password", a.changePassword)
 	files := http.FileServer(http.Dir(a.web))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		remote := ip(r)
-		if !remote.IsLoopback() && !a.lan.Contains(remote) {
-			fail(w, 403, "仅限家庭网络")
+		lan := a.isLAN(r)
+		hasPass := a.hasPassword()
+		if !lan && !hasPass {
+			fail(w, 403, "仅限家庭网络（如需外网或端口转发访问，请先在局域网内设置访问密码）")
 			return
-		}
-		if a.host != "" && r.Host != a.host {
-			h, port, e := net.SplitHostPort(r.Host)
-			_, userPort, _ := net.SplitHostPort(a.host)
-			if e != nil || !remote.IsLoopback() || h != "localhost" || port != userPort {
-				fail(w, 403, "请用药箱的局域网地址打开")
-				return
-			}
 		}
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -239,7 +235,25 @@ func (a *App) routes() http.Handler {
 			return
 		}
 		if path == "/api/session" && r.Method == "GET" {
-			ok(w, map[string]any{"build": build, "access": "lan"})
+			access := "remote"
+			if lan {
+				access = "lan"
+			}
+			ok(w, map[string]any{
+				"build":         build,
+				"access":        access,
+				"authRequired":  !lan && hasPass,
+				"authenticated": lan || a.validSession(r),
+				"hasPassword":   hasPass,
+			})
+			return
+		}
+		if path == "/api/auth/login" && r.Method == "POST" {
+			a.login(w, r)
+			return
+		}
+		if path == "/api/auth/logout" && r.Method == "POST" {
+			a.logout(w, r)
 			return
 		}
 		if r.Header.Get("Authorization") != "" {
@@ -253,6 +267,10 @@ func (a *App) routes() http.Handler {
 				fail(w, 403, "Agent 不可以访问设置或照片")
 				return
 			}
+		}
+		if !lan && !a.isAgent(r) && !a.validSession(r) {
+			send(w, 401, map[string]any{"error": "请输入访问密码", "authRequired": true})
+			return
 		}
 		api.ServeHTTP(w, r)
 	})

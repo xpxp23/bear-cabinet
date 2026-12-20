@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import {ref,onMounted,computed,watch} from 'vue'
-import {Cloud,Check,ChevronDown,LogOut,TabletSmartphone,Archive,Download,Upload,FileSpreadsheet,Database,LoaderCircle,Plug,ScanLine} from '@lucide/vue'
-import {items,pref,settings,api,demo,exitDemo,note,activateDemo,refresh} from './state'
+import {Cloud,Check,ChevronDown,LogOut,TabletSmartphone,Archive,Download,Upload,FileSpreadsheet,Database,LoaderCircle,Plug,ScanLine,LockKeyhole} from '@lucide/vue'
+import {items,pref,settings,api,demo,exitDemo,note,activateDemo,refresh,accessMode,logout} from './state'
 import {type Pref,when} from './domain'
 import {excel,copyText} from './exports'
 import Sheet from './Sheet.vue'
 const props=defineProps<{showCloud?:boolean}>()
 const emit=defineEmits<{close:[]}>()
-const days=ref(pref.value.days),refs=ref(pref.value.refs)
+const days=ref(pref.value.days),backupDays=ref(pref.value.backupDays??14),refs=ref(pref.value.refs)
+const curPass=ref(''),newPass=ref(''),confirmPass=ref('')
 const service=ref(pref.value.service),model=ref(pref.value.model),key=ref(''),baseUrl=ref(pref.value.baseUrl||'')
 const section=ref(props.showCloud?'ai':''),qr=ref(''),error=ref(''),loading=ref(''),success=ref('')
 const zipPicker=ref<HTMLInputElement>()
 const address=location.origin+'/'
+const fmtBytes=(n=0)=>n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' B'
 const defaults:Record<string,string>={qwen:'qwen3.6-plus',openai:'gpt-4.1-mini',compatible:'',custom:''}
 const compatible=computed(()=>service.value==='compatible')
 const clean=(url:string)=>url.trim().replace(/\/+$/,'').replace(/\/chat\/completions$/,'')
@@ -25,7 +27,7 @@ function provider(){
 }
 onMounted(async()=>{
  if(demo.value)return
- try{await settings();days.value=pref.value.days;refs.value=pref.value.refs;service.value=pref.value.service;model.value=pref.value.model;baseUrl.value=pref.value.baseUrl||''}catch(e){error.value=(e as Error).message}
+ try{await settings();days.value=pref.value.days;backupDays.value=pref.value.backupDays??14;refs.value=pref.value.refs;service.value=pref.value.service;model.value=pref.value.model;baseUrl.value=pref.value.baseUrl||''}catch(e){error.value=(e as Error).message}
 })
 async function show(name:string){
  section.value=section.value===name?'':name;error.value=success.value=''
@@ -58,9 +60,31 @@ async function run(task:string){
  else error.value='接口已响应，但样图计数有误。请确认模型支持图片。'
  return
  }
+ if(task==='setpass'){
+ if(pref.value.hasPassword&&!curPass.value)throw Error('请输入当前密码')
+ if(newPass.value.length<6||newPass.value.length>128)throw Error('新密码长度应为 6 至 128 位')
+ if(newPass.value!==confirmPass.value)throw Error('两次输入的新密码不一致')
+ await api('password',{current:curPass.value,next:newPass.value})
+ await settings()
+ curPass.value='';newPass.value='';confirmPass.value=''
+ success.value=pref.value.hasPassword?'访问密码已保存（局域网免密，外网需输密码）':'访问密码已更新'
+ return
+ }
+ if(task==='clearpass'){
+ if(!curPass.value)throw Error('清除密码前请先输入当前密码')
+ await api('password',{current:curPass.value,next:''})
+ await settings()
+ curPass.value='';newPass.value='';confirmPass.value=''
+ success.value='已清除访问密码，当前恢复为仅限局域网访问'
+ return
+ }
+ if(task==='logout'){
+ await logout();emit('close');return
+ }
  if(task==='save'){
  if(!Number.isInteger(days.value)||days.value<1||days.value>365)throw Error('提醒天数应为 1 至 365 的整数')
- pref.value=await api<Pref>('settings',{days:days.value,refs:refs.value,provider:provider()})
+ if(!Number.isInteger(backupDays.value)||backupDays.value<1||backupDays.value>90)throw Error('备份保留天数应为 1 至 90 的整数')
+ pref.value=await api<Pref>('settings',{days:days.value,backupDays:backupDays.value,refs:refs.value,provider:provider()})
  key.value='';emit('close');note('药箱设置已保存')
  }
  }catch(e){error.value=(e as Error).message}finally{loading.value=''}
@@ -93,14 +117,25 @@ async function run(task:string){
 </template>
 </div></section>
 <section class="pref-group">
+<button class="pref-opener" @click="show('auth')"><LockKeyhole/><span>访问密码（外网 / 端口转发）</span><small>{{pref.hasPassword?'已设置':'未设置'}}</small><ChevronDown :class="{turn:section==='auth'}"/></button>
+<div v-if="section==='auth'" class="pref-panel stack">
+<p class="muted">局域网直连免密访问；通过端口转发、内网穿透或公网访问时需输入此密码解锁。未设置密码时自动仅限家庭局域网访问。</p>
+<label v-if="pref.hasPassword">当前密码<input type="password" v-model="curPass" :disabled="!!loading" placeholder="输入当前访问密码" autocomplete="current-password"></label>
+<label>新密码<input type="password" v-model="newPass" :disabled="!!loading" placeholder="至少 6 位字符" autocomplete="new-password"></label>
+<label>确认新密码<input type="password" v-model="confirmPass" :disabled="!!loading" placeholder="再次输入新密码" autocomplete="new-password"></label>
+<div class="flex"><button class="secondary" :disabled="!!loading" @click="run('setpass')"><LockKeyhole/>{{pref.hasPassword?'修改密码':'设置密码'}}</button><button v-if="pref.hasPassword" class="textbtn danger-text" :disabled="!!loading" @click="run('clearpass')">清除密码</button></div>
+<button v-if="accessMode==='remote'" class="textbtn" :disabled="!!loading" @click="run('logout')"><LogOut/>退出当前外网登录</button>
+</div></section>
+<section class="pref-group">
 <button class="pref-opener" @click="show('qr')"><TabletSmartphone/><span>手机扫码打开</span><ChevronDown :class="{turn:section==='qr'}"/></button>
 <div v-if="section==='qr'" class="pref-panel stack qr"><img :src="qr" v-if="qr" alt="药箱地址二维码"><p>{{address}}</p><small>和玩客云连接同一家庭网络，用手机浏览器打开后可添加到主屏幕。仅限受信任的家庭网络。</small><button class="textbtn" @click="run('address')">复制地址</button></div>
 </section>
 <section class="pref-group">
 <button class="pref-opener" @click="show('storage')"><Database/><span>数据与备份</span><small>{{pref.backups}} 份快照</small><ChevronDown :class="{turn:section==='storage'}"/></button>
 <div class="pref-panel stack" v-if="section==='storage'">
-<p class="muted">每天自动备份数据库，保留最近 14 天，照片独立保留在玩客云。下载完整数据包便于异机恢复。</p>
-<small>{{pref.lastBackup?'最近备份 '+when(Date.parse(pref.lastBackup)):'还没有备份'}}</small>
+<p class="muted">每天自动备份数据库并自动清理超期旧备份，避免占用过多存储空间。照片独立保留在本地，下载完整数据包便于异机恢复。</p>
+<label>自动清理旧备份<div class="flex"><span>保留最近</span><input v-model.number="backupDays" type="number" min="1" max="90" step="1" aria-label="备份保留天数"><span>天</span></div></label>
+<small>{{pref.lastBackup?'最近备份 '+when(Date.parse(pref.lastBackup)):'还没有备份'}}{{pref.backupBytes?' · 共占用 '+fmtBytes(pref.backupBytes):''}}</small>
 <button class="secondary" @click="run('backup')" :disabled="!!loading"><Archive/>更新今日快照</button>
 <a class="secondary" href="/api/export" download><Download/>下载完整数据包</a>
 <button class="secondary" @click="zipPicker?.click()" :disabled="!!loading"><LoaderCircle v-if="loading==='import'" class="spin"/><Upload v-else/>{{loading==='import'?'正在恢复…':'从数据包恢复库存'}}</button>

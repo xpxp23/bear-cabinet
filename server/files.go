@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -116,10 +117,57 @@ func (a *App) snapshot(now time.Time) error {
 	if e := a.saveCfg("lastBackup", now.Format(time.RFC3339)); e != nil {
 		return e
 	}
+	return a.pruneBackupsLocked(now)
+}
+func (a *App) backupDays() int {
+	if n, e := strconv.Atoi(a.cfg("backupDays")); e == nil && n >= 1 && n <= 90 {
+		return n
+	}
+	return 14
+}
+func (a *App) backupSize() int64 {
+	var total int64
+	dir := filepath.Join(a.dir, "backups")
+	for _, name := range a.backupList() {
+		if info, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			total += info.Size()
+		}
+	}
+	return total
+}
+func (a *App) pruneBackups(now time.Time) error {
+	a.backup.Lock()
+	defer a.backup.Unlock()
+	return a.pruneBackupsLocked(now)
+}
+func (a *App) pruneBackupsLocked(now time.Time) error {
+	dir := filepath.Join(a.dir, "backups")
+	entries, err := os.ReadDir(dir)
+	if err == nil {
+		for _, f := range entries {
+			if !f.IsDir() && strings.HasSuffix(f.Name(), ".tmp") {
+				if info, e := f.Info(); e == nil && now.Sub(info.ModTime()) >= time.Hour {
+					_ = os.Remove(filepath.Join(dir, f.Name()))
+				}
+			}
+		}
+	}
+	keep := a.backupDays()
 	list := a.backupList()
-	if len(list) > 14 {
-		for _, name := range list[14:] {
-			if e := os.Remove(filepath.Join(dir, name)); e != nil {
+	cutoff := now.AddDate(0, 0, -keep)
+	for i, name := range list {
+		if i == 0 {
+			continue // always keep the latest snapshot
+		}
+		tooMany := i >= keep
+		tooOld := false
+		if ds := strings.TrimSuffix(strings.TrimPrefix(name, "bear-"), ".db"); len(ds) == 10 {
+			if dt, e := time.ParseInLocation("2006-01-02", ds, now.Location()); e == nil && dt.Before(cutoff) {
+				tooOld = true
+			}
+		}
+		if tooMany || tooOld {
+			if e := os.Remove(filepath.Join(dir, name)); e != nil && !os.IsNotExist(e) {
 				return e
 			}
 		}
@@ -132,6 +180,7 @@ func (a *App) daily(ctx context.Context) {
 	for {
 		now := time.Now()
 		a.sweep(now)
+		_ = a.pruneBackups(now)
 		if !strings.HasPrefix(a.cfg("lastBackup"), now.Format(time.DateOnly)) {
 			if err := a.snapshot(now); err != nil {
 				log.Print("backup: ", err)
