@@ -108,9 +108,20 @@ func (a *App) isLAN(r *http.Request) bool {
 		}
 	}
 	if a.host != "" && r.Host != a.host {
+		bindHost, userPort, _ := net.SplitHostPort(a.host)
 		h, port, e := net.SplitHostPort(r.Host)
-		_, userPort, _ := net.SplitHostPort(a.host)
-		if e != nil || !remote.IsLoopback() || h != "localhost" || port != userPort {
+		if e != nil {
+			h = strings.Trim(r.Host, "[]")
+			port = ""
+		}
+		wildcard := bindHost == "" || bindHost == "0.0.0.0" || bindHost == "::"
+		portOK := port == userPort || (port == "" && (userPort == "80" || userPort == "443"))
+		if wildcard {
+			addr, err := netip.ParseAddr(strings.Trim(h, "[]"))
+			if !portOK || (h != "localhost" && (err != nil || !a.isLANAddr(addr.Unmap()))) {
+				return false
+			}
+		} else if e != nil || !remote.IsLoopback() || h != "localhost" || port != userPort {
 			return false
 		}
 	}
@@ -170,7 +181,11 @@ func (a *App) clearAuthFails(key string) {
 }
 
 func isHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	return strings.EqualFold(proto, "https")
 }
 
 func (a *App) createSession(w http.ResponseWriter, r *http.Request) error {
@@ -228,11 +243,16 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if !readBody(w, r, &input, 4096) {
 		return
 	}
-	if !verifyPassword(a.cfg("remote_pass"), input.Password) {
+	pw := input.Password
+	if pw == "" {
+		pw = input.Code
+	}
+	if !verifyPassword(a.cfg("remote_pass"), pw) {
 		a.recordAuthFail(key)
 		fail(w, 401, "访问密码不正确")
 		return
@@ -262,9 +282,13 @@ func (a *App) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stored := a.cfg("remote_pass")
-	if stored != "" && !verifyPassword(stored, input.Current) {
-		fail(w, 400, "当前密码不正确")
-		return
+	if stored != "" {
+		if !a.isLAN(r) || input.Current != "" {
+			if !verifyPassword(stored, input.Current) {
+				fail(w, 400, "当前密码不正确")
+				return
+			}
+		}
 	}
 	if input.Next == "" {
 		if err := a.saveCfg("remote_pass", ""); err != nil {

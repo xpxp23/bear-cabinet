@@ -20,7 +20,7 @@ export async function api<T=any>(path:string,payload?:unknown,method?:string,sig
  const headers:Record<string,string>={'X-Cabinet':'1'}
  if(payload)headers['Content-Type']=binary?(payload.type||'application/octet-stream'):'application/json'
  let r:Response
- try{r=await fetch('/api/'+path,{method:method??(payload?'POST':'GET'),headers,body:binary?payload as Blob:payload?JSON.stringify(payload):undefined,cache:'no-store',signal})}
+ try{r=await fetch('/api/'+path,{method:method??(payload?'POST':'GET'),headers,body:binary?payload as Blob:payload?JSON.stringify(payload):undefined,cache:'no-store',credentials:'same-origin',signal})}
  catch(e){
   if((e as DOMException)?.name==='AbortError')throw Error('已取消识别')
   throw Error('连不上药箱，请检查家庭 Wi-Fi 后重试')
@@ -69,7 +69,7 @@ export async function refresh(force=false){
  const headers:Record<string,string>={'X-Cabinet':'1'}
  if(!force&&itemsEtag)headers['If-None-Match']=itemsEtag
  let r:Response
- try{r=await fetch('/api/items',{headers,cache:'no-store'})}
+ try{r=await fetch('/api/items',{headers,cache:'no-store',credentials:'same-origin'})}
  catch{throw Error('连不上药箱，请检查家庭 Wi-Fi 后重试')}
  if(epoch!==id)return
  if(r.status===304){error.value='';return}

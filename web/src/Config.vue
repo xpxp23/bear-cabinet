@@ -61,17 +61,17 @@ async function run(task:string){
  return
  }
  if(task==='setpass'){
- if(pref.value.hasPassword&&!curPass.value)throw Error('请输入当前密码')
+ if(pref.value.hasPassword&&accessMode.value==='remote'&&!curPass.value)throw Error('请输入当前密码')
  if(newPass.value.length<6||newPass.value.length>128)throw Error('新密码长度应为 6 至 128 位')
  if(newPass.value!==confirmPass.value)throw Error('两次输入的新密码不一致')
  await api('password',{current:curPass.value,next:newPass.value})
  await settings()
  curPass.value='';newPass.value='';confirmPass.value=''
- success.value=pref.value.hasPassword?'访问密码已保存（局域网免密，外网需输密码）':'访问密码已更新'
+ success.value='访问密码已保存（局域网免密，外网需输密码）'
  return
  }
  if(task==='clearpass'){
- if(!curPass.value)throw Error('清除密码前请先输入当前密码')
+ if(accessMode.value==='remote'&&!curPass.value)throw Error('清除密码前请先输入当前密码')
  await api('password',{current:curPass.value,next:''})
  await settings()
  curPass.value='';newPass.value='';confirmPass.value=''
@@ -84,6 +84,13 @@ async function run(task:string){
  if(task==='save'){
  if(!Number.isInteger(days.value)||days.value<1||days.value>365)throw Error('提醒天数应为 1 至 365 的整数')
  if(!Number.isInteger(backupDays.value)||backupDays.value<1||backupDays.value>90)throw Error('备份保留天数应为 1 至 90 的整数')
+ if(newPass.value||confirmPass.value){
+  if(pref.value.hasPassword&&accessMode.value==='remote'&&!curPass.value)throw Error('修改密码请先输入当前密码')
+  if(newPass.value.length<6||newPass.value.length>128)throw Error('新密码长度应为 6 至 128 位')
+  if(newPass.value!==confirmPass.value)throw Error('两次输入的新密码不一致')
+  await api('password',{current:curPass.value,next:newPass.value})
+  curPass.value='';newPass.value='';confirmPass.value=''
+ }
  pref.value=await api<Pref>('settings',{days:days.value,backupDays:backupDays.value,refs:refs.value,provider:provider()})
  key.value='';emit('close');note('药箱设置已保存')
  }
@@ -120,7 +127,7 @@ async function run(task:string){
 <button class="pref-opener" @click="show('auth')"><LockKeyhole/><span>访问密码（外网 / 端口转发）</span><small>{{pref.hasPassword?'已设置':'未设置'}}</small><ChevronDown :class="{turn:section==='auth'}"/></button>
 <div v-if="section==='auth'" class="pref-panel stack">
 <p class="muted">局域网直连免密访问；通过端口转发、内网穿透或公网访问时需输入此密码解锁。未设置密码时自动仅限家庭局域网访问。</p>
-<label v-if="pref.hasPassword">当前密码<input type="password" v-model="curPass" :disabled="!!loading" placeholder="输入当前访问密码" autocomplete="current-password"></label>
+<label v-if="pref.hasPassword">当前密码<input type="password" v-model="curPass" :disabled="!!loading" :placeholder="accessMode==='lan'?'局域网内可留空直接重置':'输入当前访问密码'" autocomplete="current-password"></label>
 <label>新密码<input type="password" v-model="newPass" :disabled="!!loading" placeholder="至少 6 位字符" autocomplete="new-password"></label>
 <label>确认新密码<input type="password" v-model="confirmPass" :disabled="!!loading" placeholder="再次输入新密码" autocomplete="new-password"></label>
 <div class="flex"><button class="secondary" :disabled="!!loading" @click="run('setpass')"><LockKeyhole/>{{pref.hasPassword?'修改密码':'设置密码'}}</button><button v-if="pref.hasPassword" class="textbtn danger-text" :disabled="!!loading" @click="run('clearpass')">清除密码</button></div>

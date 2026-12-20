@@ -221,7 +221,9 @@ func (a *App) routes() http.Handler {
 		}
 		if orig := r.Header.Get("Origin"); orig != "" {
 			u, e := url.Parse(orig)
-			if e != nil || !strings.EqualFold(u.Host, r.Host) || (u.Scheme != "http" && u.Scheme != "https") {
+			fwdHost := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0])
+			hostMatch := strings.EqualFold(u.Host, r.Host) || (fwdHost != "" && strings.EqualFold(u.Host, fwdHost))
+			if e != nil || !hostMatch || (u.Scheme != "http" && u.Scheme != "https") {
 				fail(w, 403, "请在药箱内打开")
 				return
 			}
@@ -248,7 +250,7 @@ func (a *App) routes() http.Handler {
 			})
 			return
 		}
-		if path == "/api/auth/login" && r.Method == "POST" {
+		if (path == "/api/auth/login" || path == "/api/login") && r.Method == "POST" {
 			a.login(w, r)
 			return
 		}
