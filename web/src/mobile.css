@@ -18,7 +18,8 @@ nav{gap:22px}nav button{font-size:14px;gap:5px}.tools{gap:2px}.tools .line-v{mar
 }
 @media(max-width:720px){
 html{scrollbar-gutter:auto}body{background:#f5f8f7}
-.container{width:calc(100% - 32px)}.mast{height:62px;border-bottom:none;background:#fff}.mast-inner{gap:8px}.brand{font-size:20px;gap:8px}
+/* The mobile fixed bottom nav needs a viewport containing block, not a filtered mast. */
+.container{width:calc(100% - 32px)}.mast{height:62px;border-bottom:none;background:#fff;backdrop-filter:none}.mast-inner{gap:8px}.brand{font-size:20px;gap:8px}
 .brand img{width:34px;height:34px}.tools{gap:2px}.tools .icon-btn{width:35px;height:36px}.icon-btn svg{width:20px;height:20px}
 .bell i{width:8px;height:8px;top:6px;right:6px}
 .tools .add-btn{margin-left:7px;min-height:35px;gap:3px;padding:0 11px;border-radius:10px;font-size:13px}
@@ -81,6 +82,7 @@ dialog,dialog.wide{width:100%;max-width:100%;margin:auto 0 0;border-radius:22px 
  .filters button{gap:4px;padding:6px 5px;font-weight:500}
  .filters .all{padding-inline:9px}
 }
+@media(max-width:420px){.filter-row{display:grid;grid-template-columns:minmax(0,1fr)}.filter-actions{justify-self:end}}
 @media(max-width:367px){.filters button i{display:none}.filters button{padding-inline:5px}.filters .all{padding-inline:6px}}
 .multi-pic{color:#266e5e;font-weight:600;gap:4px}.multi-pic svg{width:15px;height:15px}
 .multi-pic svg:last-child{width:12px}.multi-pic:hover{color:#004d3b}

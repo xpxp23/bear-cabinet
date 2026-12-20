@@ -80,3 +80,7 @@ npm run build
 ## 资源说明
 
 中文 OCR 模型来自 [RapidOCR](https://github.com/RapidAI/RapidOCR) 的 rapidocr-onnxruntime 1.4.4 和 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv4，由 ONNX Runtime Web 在浏览器中运行。[模型来源及第三方许可](docs/第三方资源.md) · [插画提示词和位置](docs/美术资源.md)
+
+### 家庭外网网关（可选）
+
+已有 Sakura FRP 家庭 HTTPS 网关的设备，可以按[网关升级说明](docs/family-access.md)启用局域网网页改码。它与内置「访问密码」是两个入口，不需要重新配置 FRP 隧道。

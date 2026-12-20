@@ -42,3 +42,9 @@ secrets.env
 .npmrc
 .DS_Store
 Thumbs.db
+
+# Optional household gateway credentials and private card
+remote.env
+remote.json
+access-code
+/外网药箱入口.html
