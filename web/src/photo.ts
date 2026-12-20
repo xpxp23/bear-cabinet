@@ -69,14 +69,18 @@ export function photoActions(lines:Line[],note:string,items:Med[]):Action[]{
  if(m&&m[1].length>=3)matches.push({name:m[1],line:l})
  }
  const instructions=note?parseText(note,items):[]
+ if(instructions.length&&instructions.every(x=>x.op==='query'))return instructions
+ const namedInstructions=instructions.filter(x=>x.name)
+ const hasNamedWrite=namedInstructions.some(x=>x.op!=='query')
  for(const it of matches){
  const same=matches.some(t=>t!==it&&t.name===it.name&&t.line.h>it.line.h*1.8&&Math.abs(t.line.x-it.line.x)<it.line.w/2&&Math.abs(t.line.y-it.line.y)<it.line.h*4)
  if(same)continue
- const specified=instructions.find(x=>x.name&&norm(x.name)===norm(it.name))
+ const specified=namedInstructions.find(x=>norm(x.name)===norm(it.name)||items.some(m=>norm(m.name)===norm(it.name)&&names(m).includes(norm(x.name))))
+ if(hasNamedWrite&&!specified)continue
  const edit=specified??(matches.length===1?instructions.find(a=>a.op!=='add'||a.qty!==null):null)
- const a=action({...edit,name:it.name,uncertain:true,evidence:'本地读到药名，请核对包装数'})
- if(!edit&&/用完|没有了/.test(note))a.op='empty'
- if(!edit&&/删除|删掉/.test(note))a.op='delete'
+ const a=action({...edit,name:it.name,uncertain:true,evidence:specified?'按文字说明匹配到包装，请核对':'本地读到药名，请核对包装数'})
+ if(!edit&&!hasNamedWrite&&/用完|没有了/.test(note)&&!/快用完|快没了/.test(note))a.op='empty'
+ if(!edit&&!hasNamedWrite&&/删除|删掉/.test(note))a.op='delete'
  if(/孩子|宝宝|儿童/.test(note))a.audience='child'
  if(/大人|成人/.test(note))a.audience='adult'
  if(matches.length===1){

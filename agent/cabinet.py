@@ -19,7 +19,7 @@ GROUP = {'enum':['child','adult','both']}
 TARGET = {'id':TEXT,'version':VERSION}
 FIELDS = {'name':TEXT,'unit':TEXT,'alias':TEXT,'spec':TEXT,'audience':GROUP,'place':TEXT,
           'note':TEXT,'limit':NUM,'shopping':{'type':'boolean'},'icon':{'type':'integer','minimum':0,'maximum':8}}
-LOT = {'expiry':TEXT,'opened':TEXT,'lot':TEXT,'added':TEXT}
+LOT = {'expiry':TEXT,'opened':TEXT,'lot':TEXT,'added':TEXT,'brand':TEXT,'original':{'type':'boolean'}}
 TOOLS = []
 def tool(name, description, props, required=(), read=False):
     TOOLS.append({'name':name,'description':description,
@@ -35,7 +35,7 @@ tool('add_medicine','新增一种药。只说有或未报数量时，省略 qty�
      {**FIELDS,**LOT,'qty':NUM},['name'])
 tool('update_stock','记录库存。set 设置剩余数量或 null 表示有，buy 增加一个新批次，use 扣减指定批次。注意药品现有计量单位。',
      {**TARGET,'mode':{'enum':['set','buy','use']},'qty':NUM,'batch_id':TEXT,'unit':TEXT,**LOT},['id','version','mode','qty'])
-tool('mark_depleted','将该药所有批次标记为已用完，保留历史。',TARGET,TARGET.keys())
+tool('mark_depleted','将指定批次（提供 batch_id）或该药所有批次标记为已用完，保留历史。',{**TARGET,'batch_id':TEXT},TARGET.keys())
 tool('edit_medicine','修改药名、分类、存放位置、包装规格、提醒或批次信息。多批次时修改日期请给 batch_id。',
      {**TARGET,**FIELDS,**LOT,'batch_id':TEXT},TARGET.keys())
 tool('delete_medicine','仅在用户明确删除时删除整条记录，已用完请使用 mark_depleted。',TARGET,TARGET.keys())
@@ -106,7 +106,12 @@ def build(name,a,items,today):
         m=next((i for i in items if i['id']==a['id']),None)
         if not m or m['version']!=a['version']:raise ValueError('未找到药品或库存已变化，请重新查询')
         if name=='mark_depleted':
-            for b in m['batches']:b['qty']=0
+            if a.get('batch_id'):
+                target_b=next((b for b in m['batches'] if b['id']==a['batch_id']),None)
+                if not target_b:raise ValueError('未找到指定批次 batch_id')
+                target_b['qty']=0
+            else:
+                for b in m['batches']:b['qty']=0
         elif name=='delete_medicine':
             return {'id':m['id'],'version':m['version'],'after':None}
         elif name in ('edit_medicine','update_stock'):
@@ -141,7 +146,10 @@ def execute(name,a):
         results=[]
         for m in items:
             if a.get('group','all')!='all' and m['audience'] not in (a['group'],'both'):continue
-            if a.get('query','').strip().casefold() not in ' '.join(m[k] for k in ('name','alias','place','spec')).casefold():continue
+            qtext=a.get('query','').strip().casefold()
+            hay=' '.join([*(m.get(k,'') for k in ('name','alias','place','spec','note')),*(b.get('lot','')+' '+b.get('brand','') for b in m.get('batches',[]))]).casefold()
+            syns={'雾化':('吸入用','雾化'),'雾化药':('吸入用','雾化'),'雾化液':('吸入用','雾化')}.get(qtext,())
+            if qtext and qtext not in hay and not any(s in hay for s in syns):continue
             q=total(m)
             if a.get('restock') and not (m['shopping'] or q==0 or q is not None and m['limit'] is not None and q<=m['limit']):continue
             results.append(describe(m))

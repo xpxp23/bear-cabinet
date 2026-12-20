@@ -451,3 +451,50 @@ func TestBackupPruneOld(t *testing.T) {
 		t.Fatalf("expected old backups pruned to 1, got %v", list)
 	}
 }
+
+func TestRequestHashConflictAndImportDedup(t *testing.T) {
+	a := testApp(t)
+	c := localClient(t, a)
+	m := fixture("幂等测试药")
+	reqID := random(12)
+	m.Batches[0].Qty = n(5)
+	c1 := Change{Patches: []Patch{{m.ID, 0, m}}, Source: "manual", RequestID: reqID}
+	v1, e := a.apply(c1, 0)
+	must(t, e)
+	// Same requestID + same payload is idempotent
+	v2, e := a.apply(c1, 0)
+	must(t, e)
+	if v1 != v2 {
+		t.Fatal("same payload retry should return same id")
+	}
+	// Same requestID + different payload must fail with errRequestMismatch
+	m2 := *m
+	m2.Batches = []Batch{{ID: m.Batches[0].ID, Qty: n(3)}}
+	c2 := Change{Patches: []Patch{{m.ID, 0, &m2}}, Source: "manual", RequestID: reqID}
+	if _, e = a.apply(c2, 0); e != errRequestMismatch {
+		t.Fatalf("expected errRequestMismatch, got %v", e)
+	}
+	// Export, delete, then preview + restore twice: must revive original ID and never duplicate
+	var buf bytes.Buffer
+	must(t, a.archive(&buf))
+	delChange := Change{Patches: []Patch{{m.ID, v1, nil}}, Source: "manual", RequestID: random(12)}
+	_, e = a.apply(delChange, 0)
+	must(t, e)
+	prevRes := c.call(t, "import?preview=1", buf.Bytes())
+	if prevRes.Code != 200 || !strings.Contains(prevRes.Body.String(), `"preview":true`) {
+		t.Fatalf("import preview failed: %d %s", prevRes.Code, prevRes.Body.String())
+	}
+	imp1 := c.call(t, "import", buf.Bytes())
+	if imp1.Code != 200 || !strings.Contains(imp1.Body.String(), `"imported":1`) {
+		t.Fatalf("first restore failed: %d %s", imp1.Code, imp1.Body.String())
+	}
+	imp2 := c.call(t, "import", buf.Bytes())
+	if imp2.Code != 200 || !strings.Contains(imp2.Body.String(), `"imported":0`) {
+		t.Fatalf("second restore should skip unchanged: %d %s", imp2.Code, imp2.Body.String())
+	}
+	all, e := a.list()
+	must(t, e)
+	if len(all) != 1 || all[0].ID != m.ID {
+		t.Fatalf("expected 1 restored record with original ID, got %d", len(all))
+	}
+}

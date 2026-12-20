@@ -7,7 +7,7 @@ export type Batch={id:string;qty:number|null;expiry:string;opened:string;added:s
 export type Med={reference?:string;id:string;version:number;name:string;alias:string;spec:string;audience:Audience;unit:string;place:string;note:string;photo:string;icon:number;limit:number|null;shopping:boolean;batches:Batch[];created:number;updated:number}
 export type Patch={id:string;version:number;after:Med|null}
 export type Entry={id:number;at:number;source:Source;changes:{before:Med|null;after:Med|null}[];undoOf:number;undone:number}
-export type Pref={refs:boolean;days:number;service:string;model:string;baseUrl:string;cloud:boolean;custom:boolean;agent:boolean;lastBackup:string;backups:number;backupDays?:number;backupBytes?:number;hasPassword?:boolean}
+export type Pref={refs:boolean;days:number;service:string;model:string;baseUrl:string;cloud:boolean;providerVersion?:string;custom:boolean;agent:boolean;lastBackup:string;backups:number;backupDays?:number;backupBytes?:number;hasPassword?:boolean}
 export const labels:Record<Audience|'all',string>={child:'儿童',adult:'成人',both:'共用',all:'全部'}
 export const sources:Record<Source,string>={manual:'手动编辑',quick:'快捷修改',photo:'拍照录入',text:'一句话记药',voice:'语音输入',agent:'Agent',import:'导入',ai:'在线识别',undo:'撤销',shopping:'补货清单'}
 export const units=['盒','袋','瓶','支','片','粒','包','板','贴','管','个','罐','毫升','克','枚','条','颗']
@@ -67,13 +67,51 @@ export function groupMatch(m:Med,g:Group){return g==='all'||m.audience==='both'|
 export const norm=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[\s、，·,。！!、:：?？（）()【】《》“”‘’「」]/g,'')
 export function names(m:Med){return [m.name,...m.alias.split(/[,，、\/\s;；]+/)].map(norm).filter(Boolean)}
 const cache=new Map<string,string>()
+const categorySynonyms:Record<string,string[]>={
+ '雾化':['吸入用','雾化'],
+ '雾化药':['吸入用','雾化'],
+ '雾化液':['吸入用','雾化'],
+ '吸入药':['吸入用','吸入'],
+}
 export function match(m:Med,search:string){
  const s=norm(search); if(!s)return true
  const n=m.name+' '+m.alias
- if(norm([n,m.spec,m.place,m.note,...m.batches.map(b=>b.lot+' '+(b.brand||''))].join(' ')).includes(s))return true
+ const hay=norm([n,m.spec,m.place,m.note,...m.batches.map(b=>b.lot+' '+(b.brand||''))].join(' '))
+ if(hay.includes(s))return true
+ const syns=categorySynonyms[s]
+ if(syns&&syns.some(k=>hay.includes(norm(k))))return true
  if(!/^[a-z]+$/.test(s))return false
  if(!cache.has(n))cache.set(n,norm(pinyin(n,{toneType:'none'})+' '+pinyin(n,{pattern:'first',toneType:'none'})))
  return cache.get(n)!.includes(s)
+}
+export function batchLabel(b:Batch,unit:string,index?:number){
+ const parts:string[]=[]
+ if(index!==undefined)parts.push(`批次 ${index+1}`)
+ if(b.brand)parts.push(b.brand+(b.original||isOriginatorBrand(b.brand)?'(原研)':''))
+ if(b.lot)parts.push(`批号 ${b.lot}`)
+ if(b.expiry)parts.push(`${fmtDate(b.expiry)} 到期`)
+ parts.push(b.qty===null?'有':b.qty===0?'已用完':`余 ${b.qty}${unit}`)
+ return parts.join(' · ')
+}
+export function brandBatches(m:Med,brand:string){
+ const k=norm(brand);if(!k)return []
+ return m.batches.filter(b=>b.brand&&norm(b.brand)===k)
+}
+export function brandSummary(m:Med,brand:string){
+ const bs=brandBatches(m,brand)
+ if(!bs.length)return null
+ const q=bs.some(b=>b.qty===null)?null:round(bs.reduce((s,b)=>s+(b.qty??0),0))
+ return {batches:bs,qty:q,display:q===null?'有':q===0?'已用完':`${q} ${m.unit}`}
+}
+function extractStrength(spec:string){
+ const s=spec.normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/：/g,':').replace(/毫克/g,'mg').replace(/毫升/g,'ml').replace(/微克/g,'ug').replace(/μg/g,'ug').replace(/克/g,'g')
+ const m=s.match(/\d+(?:\.\d+)?(?:ml|mg|ug|g|iu)(?:[:\/]\d+(?:\.\d+)?(?:ml|mg|ug|g|iu))+/)
+ return m?m[0]:''
+}
+export function hasDoseStrengthConflict(specA:string,specB:string){
+ if(!specA||!specB)return false
+ const a=extractStrength(specA),b=extractStrength(specB)
+ return Boolean(a&&b&&a!==b)
 }
 // Preserve batch metadata. When decreasing, consume the earliest recorded expiry first.
 // Unknown counts can never be turned into an assumed single item.
@@ -269,7 +307,7 @@ export function buildMergePatches(group:Med[]):Patch[]{
     }
    }else{
     const origQtyText=b.qty===null?'有':`${b.qty}${rec.unit}`
-    b.qty=null
+    if(b.qty!==0)b.qty=null
     const tag=[rec.spec,origQtyText].filter(Boolean).join(' ')
     if(tag&&!b.lot.includes(tag))b.lot=utf8Slice([b.lot,'原 '+tag].filter(Boolean).join(' · '),180)
    }

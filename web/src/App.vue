@@ -2,7 +2,7 @@
 import {ref,computed,onMounted,onBeforeUnmount,watch,nextTick} from 'vue'
 import {Pill,ShoppingBasket,History,Bell,Settings,Plus,Baby,UserRound,UsersRound,Search,X,LayoutGrid,Rows3,ArrowDownWideNarrow,ChevronDown,ChevronRight,ArrowRight,Copy,LoaderCircle,Undo2,Check,TriangleAlert,Eye,EyeOff,LockKeyhole,ClipboardCheck,PackagePlus,Camera,CalendarClock,RefreshCw,WifiOff,PackageSearch,ListFilter,Info,Smartphone,Boxes,MapPin} from '@lucide/vue'
 import {type Med,type Group,type Filter,type Entry,labels,qty,blank,groupMatch,match,status,needs,firstDate,asDay,copy,adjust,deplete,active,patch,amount,sources,when,fmtDate,duplicateGroups,buildMergePatches} from './domain'
-import {init,ready,activateDemo,demo,exitDemo,items,page,now,pref,group,filter,search,toast,note,warning,current,commit,busy,undo,history,more,records,refresh,error,authRequired,login} from './state'
+import {init,ready,activateDemo,demo,exitDemo,items,page,now,pref,group,filter,search,toast,note,warning,current,commit,busy,undo,history,more,records,refresh,settings,error,authRequired,login} from './state'
 import Editor from './Editor.vue'
 import Smart from './Smart.vue'
 import Sheet from './Sheet.vue'
@@ -112,13 +112,33 @@ function changeInfo(e:Entry){
  if(a.audience!==b.audience)out.push('分类 '+labels[b.audience]+' → '+labels[a.audience])
  }
  const m=a||b!
- out.push(m.name+' · '+m.batches.map(l=>[l.qty===null?'有':l.qty+m.unit,l.expiry?l.expiry+' 到期':'',l.lot].filter(Boolean).join(' ')).join(' / '))
+ const fmtB=(l:Med['batches'][number],unit:string)=>[l.brand||'',l.lot?'批号 '+l.lot:'',l.expiry?l.expiry+' 到期':'',l.qty===null?'有':l.qty===0?'已用完':l.qty+unit].filter(Boolean).join(' ')
+ if(a&&b){
+  const bMap=new Map(b.batches.map(x=>[x.id,x]))
+  const aMap=new Map(a.batches.map(x=>[x.id,x]))
+  const diffs:string[]=[]
+  for(const l of a.batches){
+   const prev=bMap.get(l.id)
+   const tag=[l.brand||'',l.lot?'批号 '+l.lot:'',l.expiry?l.expiry+' 到期':''].filter(Boolean).join(' ')
+   const qStr=(q:number|null,u:string)=>q===null?'有':q===0?'已用完':q+u
+   if(!prev)diffs.push(`新增批次 ${fmtB(l,a.unit)}`)
+   else if(prev.qty!==l.qty||prev.brand!==l.brand||prev.lot!==l.lot||prev.expiry!==l.expiry){
+    diffs.push(`${tag||'批次'} ${qStr(prev.qty,b.unit)} → ${qStr(l.qty,a.unit)}`)
+   }
+  }
+  for(const prev of b.batches){
+   if(!aMap.has(prev.id))diffs.push(`移除批次 ${fmtB(prev,b.unit)}`)
+  }
+  out.push(m.name+' · '+(diffs.length?diffs.join('；'):m.batches.map(l=>fmtB(l,m.unit)).join(' / ')))
+ }else{
+  out.push(m.name+' · '+m.batches.map(l=>fmtB(l,m.unit)).join(' / '))
+ }
  }
  return out
 }
 const onlineRefresh=async()=>{
  if(demo.value||busy.value||document.hidden||!ready.value)return
- try{await refresh();if(page.value==='history'&&history.value.length<=40)await records()}
+ try{await Promise.all([refresh(),settings()]);if(page.value==='history'&&history.value.length<=40)await records()}
  catch(e){error.value=(e as Error).message}
 }
 let ticker:number

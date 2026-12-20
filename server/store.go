@@ -74,6 +74,7 @@ var errConflict = errors.New("记录已在其他地方变更，请刷新后再�
 var errInvalid = errors.New("请检查药名、分类、库存与日期")
 var errMissing = errors.New("记录不存在或已撤销")
 var errQuantity = errors.New("库存数量必填，请填数字，或选「有」")
+var errRequestMismatch = errors.New("请求编号已用于其他修改，请刷新后再试")
 
 func (b *Batch) UnmarshalJSON(data []byte) error {
 	type plain Batch
@@ -160,13 +161,14 @@ func openDB(dir string) (*sql.DB, error) {
 	_, err = db.Exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA cache_size=-1536;
  CREATE TABLE IF NOT EXISTS medicines(id TEXT PRIMARY KEY, version INTEGER NOT NULL, body TEXT);
  CREATE TABLE IF NOT EXISTS heads(id TEXT PRIMARY KEY, version INTEGER NOT NULL);
- CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, source TEXT, changes TEXT, undoOf INTEGER NOT NULL DEFAULT 0, undone INTEGER NOT NULL DEFAULT 0, requestID TEXT UNIQUE);
+ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, source TEXT, changes TEXT, undoOf INTEGER NOT NULL DEFAULT 0, undone INTEGER NOT NULL DEFAULT 0, requestID TEXT UNIQUE, requestHash TEXT NOT NULL DEFAULT '');
  CREATE TABLE IF NOT EXISTS config(k TEXT PRIMARY KEY, v TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS auth_sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL);`)
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
+	_, _ = db.Exec("ALTER TABLE events ADD COLUMN requestHash TEXT NOT NULL DEFAULT ''")
 	return db, nil
 }
 func (a *App) cfg(k string) string {
@@ -221,6 +223,26 @@ func (a *App) events(before int64, limit int) ([]Event, error) {
 	}
 	return result, rows.Err()
 }
+func requestDigest(c Change, undo int64) string {
+	patches := make([]Patch, len(c.Patches))
+	for i, p := range c.Patches {
+		patches[i] = p
+		if p.After != nil {
+			copied := *p.After
+			copied.Version = 0
+			copied.Updated = 0
+			copied.Created = 0
+			copied.Batches = append([]Batch(nil), p.After.Batches...)
+			patches[i].After = &copied
+		}
+	}
+	reqSig, _ := json.Marshal(struct {
+		Undo    int64   `json:"undo"`
+		Source  string  `json:"source"`
+		Patches []Patch `json:"patches"`
+	}{Undo: undo, Source: c.Source, Patches: patches})
+	return hash(string(reqSig))
+}
 func (a *App) apply(c Change, undo int64) (int64, error) {
 	if !validID.MatchString(c.RequestID) {
 		return 0, errInvalid
@@ -231,9 +253,14 @@ func (a *App) apply(c Change, undo int64) (int64, error) {
 	}
 	defer tx.Rollback()
 	parents := map[string]int64{}
+	reqHash := requestDigest(c, undo)
 	var previous int64
-	e = tx.QueryRow("SELECT id FROM events WHERE requestID=?", c.RequestID).Scan(&previous)
+	var prevHash string
+	e = tx.QueryRow("SELECT id, requestHash FROM events WHERE requestID=?", c.RequestID).Scan(&previous, &prevHash)
 	if e == nil {
+		if prevHash != "" && prevHash != reqHash {
+			return 0, errRequestMismatch
+		}
 		return previous, nil
 	}
 	if e != sql.ErrNoRows {
@@ -272,7 +299,7 @@ func (a *App) apply(c Change, undo int64) (int64, error) {
 		return 0, errInvalid
 	}
 	now := time.Now().UnixMilli()
-	res, e := tx.Exec("INSERT INTO events(at,source,undoOf,requestID) VALUES(?,?,?,?)", now, c.Source, undo, c.RequestID)
+	res, e := tx.Exec("INSERT INTO events(at,source,undoOf,requestID,requestHash) VALUES(?,?,?,?,?)", now, c.Source, undo, c.RequestID, reqHash)
 	if e != nil {
 		return 0, e
 	}
@@ -306,7 +333,7 @@ func (a *App) apply(c Change, undo int64) (int64, error) {
 		if undo > 0 {
 			ver = parent
 		}
-		if ver != p.Version || (len(old) == 0 && ver != 0 && undo == 0) {
+		if ver != p.Version || (len(old) == 0 && ver != 0 && undo == 0 && c.Source != "import") {
 			return 0, errConflict
 		}
 		var before *Medicine
@@ -323,21 +350,25 @@ func (a *App) apply(c Change, undo int64) (int64, error) {
 			return 0, e
 		}
 		var body any
-		if m := p.After; m != nil {
-			if m.ID != p.ID {
+		var after *Medicine
+		if p.After != nil {
+			copied := *p.After
+			copied.Batches = append([]Batch(nil), p.After.Batches...)
+			after = &copied
+			if after.ID != p.ID {
 				return 0, errInvalid
 			}
-			if e = a.validate(m); e != nil {
+			if e = a.validate(after); e != nil {
 				return 0, e
 			}
-			m.Version = id
-			m.Updated = now
+			after.Version = id
+			after.Updated = now
 			if before != nil {
-				m.Created = before.Created
-			} else if undo == 0 && (c.Source != "import" || m.Created <= 0) {
-				m.Created = now
+				after.Created = before.Created
+			} else if undo == 0 && (c.Source != "import" || after.Created <= 0) {
+				after.Created = now
 			}
-			raw, err := json.Marshal(m)
+			raw, err := json.Marshal(after)
 			if err != nil {
 				return 0, err
 			}
@@ -349,7 +380,7 @@ func (a *App) apply(c Change, undo int64) (int64, error) {
 		if e != nil {
 			return 0, e
 		}
-		changes = append(changes, Delta{parent, before, p.After})
+		changes = append(changes, Delta{parent, before, after})
 	}
 	data, e := json.Marshal(changes)
 	if e != nil {
@@ -365,6 +396,11 @@ func (a *App) apply(c Change, undo int64) (int64, error) {
 	}
 	if e = tx.Commit(); e != nil {
 		return 0, fmt.Errorf("commit: %w", e)
+	}
+	for _, p := range c.Patches {
+		if p.After != nil {
+			p.After.Version = id
+		}
 	}
 	return id, nil
 }

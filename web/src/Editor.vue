@@ -123,7 +123,7 @@ async function save(remove=false){
 <div class="spread field-title"><strong>{{mode==='buy'?'本次买入':m.batches.length>1?'本批库存':'当前库存'}}</strong>
 <button v-if="mode!=='buy'&&m.batches.length>1" type="button" class="textbtn danger-text" @click="discard"><Minus/>移除本批</button>
 </div>
-<Quantity v-model="b.qty" v-model:unit="m.unit" :locked="mode==='buy'&&qty(med)!==0" @update:unit="manualUnit=true"/>
+<Quantity v-model="b.qty" v-model:unit="m.unit" :locked="(mode==='buy'||(!isNew&&m.batches.length>1))&&qty(med)!==0" @update:unit="manualUnit=true"/>
 <small v-if="b.qty===null">「有」表示家里还有，不需要清点数量。</small><small v-else-if="b.qty===0">这一批会标记为已用完。</small>
 </div>
 <template v-if="mode!=='quick'">

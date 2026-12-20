@@ -137,8 +137,8 @@ export async function commit(patches:Patch[],source:Source='manual',info?:string
  try{
  const id=demo.value?sandbox(patches,source):(await api('changes',{source,patches,requestId})).id
  if(!demo.value)try{await refresh(true);if(page.value==='history')await records()}catch{error.value='已保存，刷新失败，请重新加载'}
- const m=patches[0].after
- note(info||(patches.length>1?'已更新 '+patches.length+' 种药品':m?m.name+' · '+amount(m):'已删除药品'),id)
+ const actual=patches[0].after?(items.value.find(x=>x.id===patches[0].id)||patches[0].after):null
+ note(info||(patches.length>1?'已更新 '+patches.length+' 种药品':actual?actual.name+' · '+amount(actual):'已删除药品'),id)
  return id
  }catch(e){
  if((e as Error).message.includes('变更'))await refresh(true)

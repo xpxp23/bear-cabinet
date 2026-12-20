@@ -28,7 +28,7 @@ import (
 	_ "time/tzdata"
 )
 
-const build = "1.2.0"
+const build = "1.3.0"
 
 type App struct {
 	db              *sql.DB
@@ -308,7 +308,7 @@ func (a *App) mutate(w http.ResponseWriter, r *http.Request) {
 	id, e := a.apply(c, undo)
 	if e != nil {
 		switch {
-		case errors.Is(e, errConflict), errors.Is(e, errMissing):
+		case errors.Is(e, errConflict), errors.Is(e, errMissing), errors.Is(e, errRequestMismatch):
 			fail(w, 409, e.Error())
 		case errors.Is(e, errInvalid), strings.Contains(e.Error(), "照片"):
 			fail(w, 400, e.Error())

@@ -352,6 +352,92 @@ func (a *App) importArchive(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "单次最多导入 500 条药品记录")
 		return
 	}
+	rows, e := a.db.Query("SELECT id, version, body FROM medicines")
+	if e != nil {
+		internal(w, e)
+		return
+	}
+	versions := map[string]int64{}
+	existing := map[string]*Medicine{}
+	for rows.Next() {
+		var id string
+		var ver int64
+		var rawBody sql.NullString
+		if e = rows.Scan(&id, &ver, &rawBody); e != nil {
+			rows.Close()
+			internal(w, e)
+			return
+		}
+		versions[id] = ver
+		if rawBody.Valid && rawBody.String != "" {
+			var cur Medicine
+			if json.Unmarshal([]byte(rawBody.String), &cur) == nil {
+				existing[id] = &cur
+			}
+		}
+	}
+	if e = rows.Close(); e != nil {
+		internal(w, e)
+		return
+	}
+	medStockLabel := func(m *Medicine) string {
+		if m == nil {
+			return "无"
+		}
+		var sum float64
+		for _, b := range m.Batches {
+			if b.Qty == nil {
+				return "有"
+			}
+			sum += *b.Qty
+		}
+		if sum == 0 {
+			return "已用完"
+		}
+		return strconv.FormatFloat(sum, 'f', -1, 64) + " " + m.Unit
+	}
+	sameMed := func(aMed, bMed *Medicine) bool {
+		if aMed == nil || bMed == nil {
+			return false
+		}
+		c1, c2 := *aMed, *bMed
+		c1.Version, c2.Version = 0, 0
+		c1.Updated, c2.Updated = 0, 0
+		c1.Created, c2.Created = 0, 0
+		b1, _ := json.Marshal(c1)
+		b2, _ := json.Marshal(c2)
+		return bytes.Equal(b1, b2)
+	}
+	if r.URL.Query().Get("preview") == "1" {
+		type diffItem struct {
+			ID     string `json:"id"`
+			Name   string `json:"name"`
+			Before string `json:"before"`
+			After  string `json:"after"`
+		}
+		added, updated, unchanged := []diffItem{}, []diffItem{}, []diffItem{}
+		seen := map[string]bool{}
+		for i := range imported {
+			m := imported[i]
+			if seen[m.ID] {
+				continue
+			}
+			seen[m.ID] = true
+			cur := existing[m.ID]
+			item := diffItem{ID: m.ID, Name: m.Name, Before: medStockLabel(cur), After: medStockLabel(&m)}
+			if cur == nil {
+				added = append(added, item)
+			} else if sameMed(cur, &m) {
+				unchanged = append(unchanged, item)
+			} else {
+				updated = append(updated, item)
+			}
+		}
+		ok(w, map[string]any{"preview": true, "total": len(seen), "added": added, "updated": updated, "unchanged": unchanged})
+		return
+	}
+	// Automatically save a pre-restore snapshot so nothing can be lost
+	_ = a.snapshot(time.Now())
 	// Restore referenced photos first
 	for i := range imported {
 		key := imported[i].Photo
@@ -390,55 +476,34 @@ func (a *App) importArchive(w http.ResponseWriter, r *http.Request) {
 			imported[i].Photo = ""
 		}
 	}
-	rows, e := a.db.Query("SELECT id, version, body IS NULL FROM medicines")
-	if e != nil {
-		internal(w, e)
-		return
-	}
-	versions := map[string]int64{}
-	deleted := map[string]bool{}
-	for rows.Next() {
-		var id string
-		var ver int64
-		var isDel bool
-		if e = rows.Scan(&id, &ver, &isDel); e != nil {
-			rows.Close()
-			internal(w, e)
-			return
-		}
-		if isDel {
-			deleted[id] = true
-		} else {
-			versions[id] = ver
-		}
-	}
-	if e = rows.Close(); e != nil {
-		internal(w, e)
-		return
-	}
 	patches := make([]Patch, 0, len(imported))
 	seen := map[string]bool{}
+	unchangedCount := 0
 	for i := range imported {
 		m := imported[i]
 		if seen[m.ID] {
 			continue
 		}
 		seen[m.ID] = true
-		ver := versions[m.ID]
-		if deleted[m.ID] {
-			m.ID = random(12)
-			ver = 0
+		if cur := existing[m.ID]; cur != nil && sameMed(cur, &m) {
+			unchangedCount++
+			continue
 		}
+		ver := versions[m.ID]
 		m.Version = ver
 		copyMed := m
 		patches = append(patches, Patch{ID: m.ID, Version: ver, After: &copyMed})
+	}
+	if len(patches) == 0 {
+		ok(w, map[string]any{"imported": 0, "unchanged": unchangedCount})
+		return
 	}
 	id, e := a.apply(Change{Patches: patches, Source: "import", RequestID: random(12)}, 0)
 	if e != nil {
 		fail(w, 400, e.Error())
 		return
 	}
-	ok(w, map[string]any{"imported": len(patches), "id": id})
+	ok(w, map[string]any{"imported": len(patches), "unchanged": unchangedCount, "id": id})
 }
 func (a *App) archive(output io.Writer) error {
 	z := zip.NewWriter(output)

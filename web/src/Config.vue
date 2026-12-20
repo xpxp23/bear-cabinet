@@ -12,6 +12,9 @@ const curPass=ref(''),newPass=ref(''),confirmPass=ref('')
 const service=ref(pref.value.service),model=ref(pref.value.model),key=ref(''),baseUrl=ref(pref.value.baseUrl||'')
 const section=ref(props.showCloud?'ai':''),qr=ref(''),error=ref(''),loading=ref(''),success=ref('')
 const zipPicker=ref<HTMLInputElement>()
+type DiffRow={id:string;name:string;before:string;after:string}
+const pendingZip=ref<File|null>(null)
+const zipPreview=ref<{total:number;added:DiffRow[];updated:DiffRow[];unchanged:DiffRow[]}|null>(null)
 const address=location.origin+'/'
 const fmtBytes=(n=0)=>n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' B'
 const defaults:Record<string,string>={qwen:'qwen3.6-plus',openai:'gpt-4.1-mini',compatible:'',custom:''}
@@ -40,12 +43,25 @@ async function importZip(e:Event){
  if(!file||loading.value)return
  error.value=success.value='';loading.value='import'
  try{
-  const result=await api<{imported:number;id?:number}>('import',file)
-  await refresh(true)
-  success.value=`已恢复 ${result.imported} 条药品记录（可在操作记录中撤销）`
+  const preview=await api<{total:number;added:DiffRow[];updated:DiffRow[];unchanged:DiffRow[]}>('import?preview=1',file)
+  pendingZip.value=file
+  zipPreview.value=preview
+ }catch(err){error.value=(err as Error).message;pendingZip.value=null;zipPreview.value=null}
+ finally{loading.value=''}
+}
+async function confirmImport(){
+ if(!pendingZip.value||loading.value)return
+ error.value=success.value='';loading.value='import'
+ try{
+  const result=await api<{imported:number;unchanged?:number;id?:number}>('import',pendingZip.value)
+  await Promise.all([refresh(true),settings()])
+  pendingZip.value=null;zipPreview.value=null
+  if(result.imported===0)success.value=`备份与当前库存一致（跳过 ${result.unchanged||0} 条相同记录）`
+  else success.value=`已恢复 ${result.imported} 条变更${result.unchanged?`，跳过 ${result.unchanged} 条相同记录`:''}（已自动保留恢复前快照，可在操作记录中撤销）`
  }catch(err){error.value=(err as Error).message}
  finally{loading.value=''}
 }
+function cancelImport(){pendingZip.value=null;zipPreview.value=null}
 async function run(task:string){
  if(loading.value)return
  error.value=success.value='';loading.value=task
@@ -153,6 +169,19 @@ async function run(task:string){
 <a class="secondary" href="/api/export" download><Download/>下载完整数据包</a>
 <button class="secondary" @click="zipPicker?.click()" :disabled="!!loading"><LoaderCircle v-if="loading==='import'" class="spin"/><Upload v-else/>{{loading==='import'?'正在恢复…':'从数据包恢复库存'}}</button>
 <input ref="zipPicker" type="file" accept=".zip,application/zip" hidden @change="importZip">
+<div v-if="zipPreview" class="notice stack">
+<strong>恢复预览（共 {{zipPreview.total}} 条）</strong>
+<small>新增 {{zipPreview.added.length}} 条 · 覆盖更新 {{zipPreview.updated.length}} 条 · 无变化 {{zipPreview.unchanged.length}} 条（恢复前将自动保存当前快照）</small>
+<div v-if="zipPreview.updated.length" class="stack">
+<small v-for="u in zipPreview.updated.slice(0,8)" :key="u.id">覆盖：{{u.name}}（{{u.before}} → {{u.after}}）</small>
+<small v-if="zipPreview.updated.length>8">…另有 {{zipPreview.updated.length-8}} 条将覆盖</small>
+</div>
+<div v-if="zipPreview.added.length" class="stack">
+<small v-for="a in zipPreview.added.slice(0,8)" :key="a.id">新增：{{a.name}}（{{a.after}}）</small>
+<small v-if="zipPreview.added.length>8">…另有 {{zipPreview.added.length-8}} 条将新增</small>
+</div>
+<div class="flex"><button type="button" class="primary" :disabled="!!loading" @click="confirmImport">确认恢复</button><button type="button" class="secondary" :disabled="!!loading" @click="cancelImport">取消</button></div>
+</div>
 <button class="secondary" @click="run('excel')"><FileSpreadsheet/>导出 Excel 库存与批次</button>
 </div></section>
 
@@ -162,7 +191,7 @@ async function run(task:string){
 </section>
 </template>
 <button class="textbtn" @click="run('exit')"><LogOut/>{{demo?'退出示例药箱':'查看示例药箱'}}</button>
-<small>小熊药箱 · 1.2　仅用于库存管理，不提供用药建议。</small>
+<small>小熊药箱 · 1.3　仅用于库存管理，不提供用药建议。</small>
 </div>
 <template #footer><p v-if="error" class="err">{{error}}</p><p v-if="success" class="success">{{success}}</p>
 <button class="primary full" @click="run('save')" :disabled="!!loading"><LoaderCircle v-if="loading" class="spin"/><Check v-else/> 保存设置</button>
