@@ -191,8 +191,6 @@ func (a *App) routes() http.Handler {
 	api.HandleFunc("GET /api/export", a.export)
 	api.HandleFunc("POST /api/import", a.importArchive)
 	api.HandleFunc("POST /api/password", a.changePassword)
-	api.HandleFunc("GET /api/family-access", a.familyAccess)
-	api.HandleFunc("POST /api/family-access", a.familyAccess)
 	files := http.FileServer(http.Dir(a.web))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		lan := a.isLAN(r)
@@ -252,7 +250,7 @@ func (a *App) routes() http.Handler {
 			})
 			return
 		}
-		if (path == "/api/auth/login" || path == "/api/login") && r.Method == "POST" {
+		if path == "/api/auth/login" && r.Method == "POST" {
 			a.login(w, r)
 			return
 		}

@@ -9,19 +9,6 @@ const props=defineProps<{showCloud?:boolean}>()
 const emit=defineEmits<{close:[]}>()
 const days=ref(pref.value.days),backupDays=ref(pref.value.backupDays??14),refs=ref(pref.value.refs)
 const curPass=ref(''),newPass=ref(''),confirmPass=ref('')
-const familyAccess=ref(false),familyCurrent=ref(''),familyNext=ref(''),familyConfirm=ref(''),familyReveal=ref(false)
-const familyFormat=/^[A-Za-z0-9_-]{24,64}$/
-function clearFamily(){
- familyCurrent.value='';familyNext.value='';familyConfirm.value='';familyReveal.value=false
-}
-function generateFamily(){
- if(loading.value)return
- try{
-  const bytes=globalThis.crypto.getRandomValues(new Uint8Array(24))
-  familyNext.value=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
-  familyConfirm.value='';error.value=success.value=''
- }catch{error.value='此浏览器无法生成随机码，请用密码管理器生成符合格式的访问码。'}
-}
 const service=ref(pref.value.service),model=ref(pref.value.model),key=ref(''),baseUrl=ref(pref.value.baseUrl||'')
 const section=ref(props.showCloud?'ai':''),qr=ref(''),error=ref(''),loading=ref(''),success=ref('')
 const zipPicker=ref<HTMLInputElement>()
@@ -40,16 +27,10 @@ function provider(){
 }
 onMounted(async()=>{
  if(demo.value)return
- if(accessMode.value==='lan'){
-  void api<{enabled?:boolean}>('family-access')
-   .then(result=>{familyAccess.value=result?.enabled===true})
-   .catch(()=>{/* optional gateway unavailable: leave this section hidden */})
- }
  try{await settings();days.value=pref.value.days;backupDays.value=pref.value.backupDays??14;refs.value=pref.value.refs;service.value=pref.value.service;model.value=pref.value.model;baseUrl.value=pref.value.baseUrl||''}catch(e){error.value=(e as Error).message}
 })
 async function show(name:string){
  if(loading.value)return
- if(section.value==='family')clearFamily()
  section.value=section.value===name?'':name;error.value=success.value=''
  if(name==='qr'&&!qr.value){const {default:QR}=await import('qrcode');qr.value=await QR.toDataURL(address,{margin:2,width:300,color:{dark:'#123934'}})}
 }
@@ -72,11 +53,6 @@ async function run(task:string){
  if(task==='exit'){if(demo.value)await exitDemo();else activateDemo();emit('close');return}
  if(task==='excel'){await excel(items.value,pref.value.days);return}
  if(task==='address'){await copyText(address);success.value='地址已复制';return}
- if(task==='copyfamily'&&familyAccess.value&&!demo.value){
-  if(!familyFormat.test(familyNext.value))throw Error('请先输入或生成符合格式的新访问码')
-  try{await copyText(familyNext.value)}catch{throw Error('浏览器未允许复制，请显示新码后手动保存')}
-  success.value='已复制新访问码，请私下保存';return
- }
  if(demo.value){pref.value.days=days.value;emit('close');return}
  if(task==='backup'){await api('backup',{});await settings();success.value='今日快照已更新';return}
  if(task==='test'){
@@ -84,17 +60,6 @@ async function run(task:string){
  if(result.counted)success.value='已连通，测试图的 2 个色块计数正确。'
  else error.value='接口已响应，但样图计数有误。请确认模型支持图片。'
  return
- }
- if(task==='family'&&familyAccess.value&&accessMode.value==='lan'){
-  if(!familyCurrent.value)throw Error('请输入当前家庭访问码')
-  if(!familyFormat.test(familyNext.value))throw Error('新访问码须为 24 至 64 位，只能使用字母、数字、横线或下划线')
-  if(familyNext.value!==familyConfirm.value)throw Error('两次输入的新访问码不一致')
-  if(familyCurrent.value===familyNext.value)throw Error('新访问码不能与当前访问码相同')
-  const result=await api<{ok?:boolean}>('family-access',{current:familyCurrent.value,next:familyNext.value})
-  if(result?.ok!==true)throw Error('无法确认是否更换成功，请先在外网入口验证，不要反复提交')
-  clearFamily()
-  success.value='家庭访问码已更换。旧二维码与外网登录已失效。'
-  return
  }
  if(task==='setpass'){
  if(pref.value.hasPassword&&accessMode.value==='remote'&&!curPass.value)throw Error('请输入当前密码')
@@ -109,8 +74,13 @@ async function run(task:string){
  if(task==='clearpass'){
  if(accessMode.value==='remote'&&!curPass.value)throw Error('清除密码前请先输入当前密码')
  await api('password',{current:curPass.value,next:''})
- await settings()
  curPass.value='';newPass.value='';confirmPass.value=''
+ if(accessMode.value==='remote'){
+  pref.value.hasPassword=false
+  await logout();emit('close');note('已清除访问密码，外网访问已关闭')
+  return
+ }
+ await settings()
  success.value='已清除访问密码，当前恢复为仅限局域网访问'
  return
  }
@@ -162,27 +132,12 @@ async function run(task:string){
 <section class="pref-group">
 <button class="pref-opener" @click="show('auth')"><LockKeyhole/><span>访问密码（外网 / 端口转发）</span><small>{{pref.hasPassword?'已设置':'未设置'}}</small><ChevronDown :class="{turn:section==='auth'}"/></button>
 <div v-if="section==='auth'" class="pref-panel stack">
-<p class="muted">局域网直连免密；直接把药箱端口映射到外网时，可用此密码解锁。未设置密码时，药箱本身仅限家庭局域网访问。家庭外网网关使用独立的访问码，不受此项影响。</p>
+<p class="muted">局域网内直接免密访问；通过端口转发、内网穿透（如 FRP）或反代从外网访问时，需输入此密码解锁。未设置密码时自动仅限家庭局域网访问。</p>
 <label v-if="pref.hasPassword">当前密码<input type="password" v-model="curPass" :disabled="!!loading" :placeholder="accessMode==='lan'?'局域网内可留空直接重置':'输入当前访问密码'" autocomplete="current-password"></label>
 <label>新密码<input type="password" v-model="newPass" :disabled="!!loading" placeholder="至少 6 位字符" autocomplete="new-password"></label>
 <label>确认新密码<input type="password" v-model="confirmPass" :disabled="!!loading" placeholder="再次输入新密码" autocomplete="new-password"></label>
 <div class="flex"><button class="secondary" :disabled="!!loading" @click="run('setpass')"><LockKeyhole/>{{pref.hasPassword?'修改密码':'设置密码'}}</button><button v-if="pref.hasPassword" class="textbtn danger-text" :disabled="!!loading" @click="run('clearpass')">清除密码</button></div>
 <button v-if="accessMode==='remote'" class="textbtn" :disabled="!!loading" @click="run('logout')"><LogOut/>退出当前外网登录</button>
-</div></section>
-<section v-if="familyAccess&&accessMode==='lan'" class="pref-group">
-<button class="pref-opener" :aria-expanded="section==='family'" @click="show('family')"><LockKeyhole/><span>外网家庭访问码</span><small>仅家中可改</small><ChevronDown :class="{turn:section==='family'}"/></button>
-<div v-if="section==='family'" class="pref-panel stack">
-<p class="muted">这是打开小熊药箱外网入口用的访问码。请在可信的家庭 Wi-Fi 下操作。更换后，旧二维码和所有已有外网登录都将失效，药箱数据不受影响。</p>
-<label>当前家庭访问码<input v-model="familyCurrent" :disabled="!!loading" type="password" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-<label>新家庭访问码<input v-model="familyNext" :disabled="!!loading" :type="familyReveal?'text':'password'" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="24–64 位字母、数字、横线或下划线"></label>
-<div class="flex">
-<button class="textbtn" :disabled="!!loading" @click="generateFamily">生成随机码</button>
-<button class="textbtn" :disabled="!!loading||!familyNext" :aria-pressed="familyReveal" @click="familyReveal=!familyReveal">{{familyReveal?'隐藏新码':'显示新码'}}</button>
-<button class="textbtn" :disabled="!!loading||!familyFormat.test(familyNext)" @click="run('copyfamily')">复制新码</button>
-</div>
-<label>确认新家庭访问码<input v-model="familyConfirm" :disabled="!!loading" type="password" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-<small>提交前请先私下保存新码。之后可在原外网网址手动输入新码；如需继续扫码，请重新生成私人外网入口二维码。</small>
-<button class="secondary" :disabled="!!loading" @click="run('family')"><LoaderCircle v-if="loading==='family'" class="spin"/><LockKeyhole v-else/>{{loading==='family'?'正在更换…':'更换家庭访问码'}}</button>
 </div></section>
 <section class="pref-group">
 <button class="pref-opener" @click="show('qr')"><TabletSmartphone/><span>手机扫码打开</span><ChevronDown :class="{turn:section==='qr'}"/></button>

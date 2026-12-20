@@ -243,16 +243,11 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Password string `json:"password"`
-		Code     string `json:"code"`
 	}
 	if !readBody(w, r, &input, 4096) {
 		return
 	}
-	pw := input.Password
-	if pw == "" {
-		pw = input.Code
-	}
-	if !verifyPassword(a.cfg("remote_pass"), pw) {
+	if !verifyPassword(a.cfg("remote_pass"), input.Password) {
 		a.recordAuthFail(key)
 		fail(w, 401, "访问密码不正确")
 		return

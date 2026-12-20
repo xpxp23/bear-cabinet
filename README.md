@@ -81,6 +81,6 @@ npm run build
 
 中文 OCR 模型来自 [RapidOCR](https://github.com/RapidAI/RapidOCR) 的 rapidocr-onnxruntime 1.4.4 和 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv4，由 ONNX Runtime Web 在浏览器中运行。[模型来源及第三方许可](docs/第三方资源.md) · [插画提示词和位置](docs/美术资源.md)
 
-### 家庭外网网关（可选）
+### 外网与端口转发访问（可选）
 
-已有 Sakura FRP 家庭 HTTPS 网关的设备，可以按[网关升级说明](docs/family-access.md)启用局域网网页改码。它与内置「访问密码」是两个入口，不需要重新配置 FRP 隧道。
+在「药箱设置 → 访问密码（外网 / 端口转发）」中设置密码后，局域网内仍直接免密使用，通过端口转发、FRP 或反向代理从外网访问时需要输入该密码解锁。未设置密码时默认仅限家庭局域网访问。
